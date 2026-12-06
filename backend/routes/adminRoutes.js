@@ -6,6 +6,7 @@ import {
   getAllBookings,
   getAllUsers,
 } from "../controllers/adminController.js";
+import { getAllServices } from "../controllers/serviceController.js";
 
 import {
   protect,
@@ -19,5 +20,6 @@ router.use(protect, authorizeRole("admin"));
 router.get("/stats", getDashboardStats);
 router.get("/bookings", getAllBookings);
 router.get("/users", getAllUsers);
+router.get("/services", getAllServices);
 
 export default router;

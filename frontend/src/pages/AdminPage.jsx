@@ -42,7 +42,7 @@ export default function AdminPage() {
       api.get("/admin/users"),
       api.get("/admin/bookings"),
       api.get("/providers/applications"),
-      api.get("/services/admin"),
+      api.get("/admin/services"),
     ]).then(([s, u, b, p, sv]) => {
       setStats(s.data.stats);
       setUsers(u.data.users || []);
