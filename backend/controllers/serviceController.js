@@ -7,7 +7,13 @@ export const getServices = async function (req, res) {
   try {
     const { category, search } = req.query;
 
-    const query = { isActive: true, isApproved: { $ne: false } };
+    const query = {
+      isActive: true,
+      $or: [
+        { approvalStatus: "approved" },
+        { approvalStatus: { $exists: false }, isApproved: { $ne: false } },
+      ],
+    };
 
     if (category) {
       query.category = category;
@@ -47,7 +53,10 @@ export const getServiceById = async function (req, res) {
     const service = await Service.findOne({
       _id: req.params.id,
       isActive: true,
-      isApproved: { $ne: false },
+      $or: [
+        { approvalStatus: "approved" },
+        { approvalStatus: { $exists: false }, isApproved: { $ne: false } },
+      ],
     });
 
     if (!service) {
@@ -122,6 +131,7 @@ export const createService = async function (req, res) {
       priceType: priceType || "fixed",
       imageUrl: imageUrl || "",
       isApproved: false,
+      approvalStatus: "pending",
       createdBy: req.user._id,
     });
 
@@ -157,6 +167,7 @@ export const updateService = async function (req, res) {
       "imageUrl",
       "isActive",
       "isApproved",
+      "approvalStatus",
     ];
 
     const updates = {};
@@ -165,6 +176,24 @@ export const updateService = async function (req, res) {
       if (req.body[field] !== undefined) {
         updates[field] = req.body[field];
       }
+    }
+
+    if (
+      updates.approvalStatus !== undefined &&
+      !["pending", "approved", "rejected"].includes(updates.approvalStatus)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid service approval status",
+      });
+    }
+
+    if (updates.approvalStatus !== undefined) {
+      updates.isApproved = updates.approvalStatus === "approved";
+      if (updates.approvalStatus === "approved") updates.isActive = true;
+    } else if (updates.isApproved !== undefined) {
+      updates.approvalStatus = updates.isApproved ? "approved" : "pending";
+      if (updates.isApproved) updates.isActive = true;
     }
 
     if (updates.price !== undefined) {

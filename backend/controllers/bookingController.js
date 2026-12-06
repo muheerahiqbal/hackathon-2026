@@ -47,6 +47,10 @@ export const createBooking = async function (req, res) {
     const service = await Service.findOne({
       _id: serviceId,
       isActive: true,
+      $or: [
+        { approvalStatus: "approved" },
+        { approvalStatus: { $exists: false }, isApproved: { $ne: false } },
+      ],
     });
 
     if (!service) {

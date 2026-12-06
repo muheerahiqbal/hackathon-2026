@@ -39,6 +39,10 @@ const serviceSchema = new mongoose.Schema(
     isApproved: {
       type: Boolean,
     },
+    approvalStatus: {
+      type: String,
+      enum: ["pending", "approved", "rejected"],
+    },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

@@ -23,7 +23,7 @@ router.get("/admin", protect, authorizeRole("admin"), getAllServices);
 router.get("/:id", getServiceById);
 
 // Admin management
-router.post("/", protect, authorizeRole("admin"), createService);
+router.post("/", protect, authorizeRole("admin", "provider"), createService);
 router.patch("/:id", protect, authorizeRole("admin"), updateService);
 router.delete("/:id", protect, authorizeRole("admin"), deactivateService);
 
