@@ -97,7 +97,11 @@ export default function AdminPage() {
       {bookings.length ? <div className="admin-table">{bookings.slice(0, 12).map((b) => <div className="table-row" key={b._id}><div><b>{b.trackingNumber}</b><small>{b.service?.name}</small></div><span>{b.status}</span><span>{b.paymentStatus}</span></div>)}</div> : <div className="empty-card">No bookings returned.</div>}
       <h2 className="table-title">Services</h2>
       {services.length ? <div className="admin-table">{services.slice(0, 12).map((s) => {
-        const approvalStatus = s.approvalStatus || (s.isApproved === false ? "pending" : "approved");
+        const approvalStatus = s.approvalStatus === "rejected"
+          ? "rejected"
+          : s.approvalStatus === "approved" || s.isApproved === true
+            ? "approved"
+            : s.approvalStatus || (s.isApproved === false ? "pending" : "approved");
         return <div className="table-row" key={s._id}><div><b>{s.name}</b><small>{s.category} · PKR {Number(s.price).toLocaleString()}</small></div><span className={`status status-${approvalStatus}`}>{approvalStatus}</span>{approvalStatus === "pending" && <div className="row-actions"><button className="button button-small" onClick={() => reviewService(s, "approved")}>Approve</button><button className="button-ghost" onClick={() => reviewService(s, "rejected")}>Reject</button></div>}</div>;
       })}</div> : <div className="empty-card">No services available.</div>}
     </div>

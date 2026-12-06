@@ -4,6 +4,7 @@ import ProviderProfile from "../models/ProviderProfile.js";
 import Service from "../models/Service.js";
 import User from "../models/User.js";
 import cloudinary, { assertCloudinaryConfigured } from "../config/cloudinary.js";
+import { getCustomerVisibleServiceFilter } from "../utils/serviceFilters.js";
 
 export const getAvailableProvidersForService = async function (req, res) {
     try {
@@ -18,11 +19,7 @@ export const getAvailableProvidersForService = async function (req, res) {
 
         const service = await Service.findOne({
             _id: serviceId,
-            isActive: true,
-            $or: [
-                { approvalStatus: "approved" },
-                { approvalStatus: { $exists: false }, isApproved: { $ne: false } },
-            ],
+            ...getCustomerVisibleServiceFilter(),
         }).select("category");
 
         if (!service) {

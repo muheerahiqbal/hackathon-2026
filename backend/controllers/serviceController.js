@@ -1,19 +1,14 @@
 
 import mongoose from "mongoose";
 import Service from "../models/Service.js";
+import { getCustomerVisibleServiceFilter } from "../utils/serviceFilters.js";
 
 // Get all active services
 export const getServices = async function (req, res) {
   try {
     const { category, search } = req.query;
 
-    const query = {
-      isActive: true,
-      $or: [
-        { approvalStatus: "approved" },
-        { approvalStatus: { $exists: false }, isApproved: { $ne: false } },
-      ],
-    };
+    const query = getCustomerVisibleServiceFilter();
 
     if (category) {
       query.category = category;
@@ -52,11 +47,7 @@ export const getServiceById = async function (req, res) {
 
     const service = await Service.findOne({
       _id: req.params.id,
-      isActive: true,
-      $or: [
-        { approvalStatus: "approved" },
-        { approvalStatus: { $exists: false }, isApproved: { $ne: false } },
-      ],
+      ...getCustomerVisibleServiceFilter(),
     });
 
     if (!service) {

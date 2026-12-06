@@ -2,6 +2,7 @@
 import mongoose from "mongoose";
 import Booking from "../models/Booking.js";
 import Service from "../models/Service.js";
+import { getCustomerVisibleServiceFilter } from "../utils/serviceFilters.js";
 import ProviderProfile from "../models/ProviderProfile.js";
 import User from "../models/User.js";
 import { generateTrackingNumber } from "../utils/generateTrackingNumber.js";
@@ -46,11 +47,7 @@ export const createBooking = async function (req, res) {
 
     const service = await Service.findOne({
       _id: serviceId,
-      isActive: true,
-      $or: [
-        { approvalStatus: "approved" },
-        { approvalStatus: { $exists: false }, isApproved: { $ne: false } },
-      ],
+      ...getCustomerVisibleServiceFilter(),
     });
 
     if (!service) {
