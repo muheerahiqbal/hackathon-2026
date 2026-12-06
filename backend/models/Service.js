@@ -36,6 +36,9 @@ const serviceSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    isApproved: {
+      type: Boolean,
+    },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

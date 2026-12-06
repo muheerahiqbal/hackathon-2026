@@ -4,6 +4,7 @@ import express from "express";
 import {
   getServices,
   getServiceById,
+  getAllServices,
   createService,
   updateService,
   deactivateService,
@@ -18,6 +19,7 @@ const router = express.Router();
 
 // Public catalogue
 router.get("/", getServices);
+router.get("/admin", protect, authorizeRole("admin"), getAllServices);
 router.get("/:id", getServiceById);
 
 // Admin management

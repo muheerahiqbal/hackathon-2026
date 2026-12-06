@@ -2,6 +2,7 @@
 import bcrypt from "bcryptjs";
 import User from "../models/User.js";
 import jwt from "jsonwebtoken";
+import { sendEmail } from "../utils/sendEmail.js";
 
 const createAuthToken = function (user) {
   return jwt.sign(
@@ -97,6 +98,12 @@ export const registerUser = async function (req, res) {
       email: normalizedEmail,
       password: hashedPassword,
       role,
+    });
+
+    await sendEmail({
+      to: user.email,
+      subject: "Welcome to Sahulat",
+      html: `<p>Welcome to Sahulat! Your ${role} account is ready. We're glad you're here.</p>`,
     });
 
     return sendTokenResponse(res, user, 201);

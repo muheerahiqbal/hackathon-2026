@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import api from "../services/api";
+import Toast from "../components/Toast";
 
 const oauthErrorMessages = {
   google_not_configured: "Google sign-in is not configured yet. Please use email and password.",
@@ -72,6 +73,7 @@ export default function AuthPage({ mode }) {
 
   return (
     <div className="auth-page">
+      <Toast message={error} onClose={() => setError("")} />
       <div className="auth-art">
         <div className="auth-art-copy">
           <span className="eyebrow light">YOUR HOME, OUR PRIORITY</span>
@@ -83,7 +85,6 @@ export default function AuthPage({ mode }) {
         <form className="auth-form" onSubmit={submit}>
           <span className="eyebrow">{registering ? "CREATE ACCOUNT" : "WELCOME BACK"}</span>
           <h2>{registering ? "Join Sahulat" : "Sign in"}</h2>
-          {error && <div className="alert error">{error}</div>}
           {registering && (
             <label>Full name
               <input name="name" value={form.name} onChange={update} required />

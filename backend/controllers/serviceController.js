@@ -7,7 +7,7 @@ export const getServices = async function (req, res) {
   try {
     const { category, search } = req.query;
 
-    const query = { isActive: true };
+    const query = { isActive: true, isApproved: { $ne: false } };
 
     if (category) {
       query.category = category;
@@ -47,6 +47,7 @@ export const getServiceById = async function (req, res) {
     const service = await Service.findOne({
       _id: req.params.id,
       isActive: true,
+      isApproved: { $ne: false },
     });
 
     if (!service) {
@@ -65,6 +66,18 @@ export const getServiceById = async function (req, res) {
       success: false,
       message: error.message,
     });
+  }
+};
+
+export const getAllServices = async function (req, res) {
+  try {
+    const services = await Service.find()
+      .populate("createdBy", "name")
+      .sort({ createdAt: -1 });
+
+    return res.status(200).json({ success: true, count: services.length, services });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 
@@ -108,6 +121,7 @@ export const createService = async function (req, res) {
       price: Number(price),
       priceType: priceType || "fixed",
       imageUrl: imageUrl || "",
+      isApproved: false,
       createdBy: req.user._id,
     });
 
@@ -142,6 +156,7 @@ export const updateService = async function (req, res) {
       "priceType",
       "imageUrl",
       "isActive",
+      "isApproved",
     ];
 
     const updates = {};

@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import api from "../services/api";
+import Toast from "../components/Toast";
 
 export function AdminLoginPage() {
   const [form, setForm] = useState({ email: "", password: "" });
   const [error, setError] = useState("");
   async function submit(e) {
     e.preventDefault();
+    setError("");
     try {
       const { data } = await api.post("/auth/admin/login", form);
       localStorage.setItem("sahulat_token", data.token);
@@ -17,8 +19,9 @@ export function AdminLoginPage() {
   }
   return (
     <div className="auth-page admin-auth">
+      <Toast message={error} onClose={() => setError("")} />
       <div className="auth-art"><div className="auth-art-copy"><span className="eyebrow light">ADMINISTRATION</span><h1>Operate with clarity.</h1></div></div>
-      <div className="auth-panel"><form className="auth-form" onSubmit={submit}><span className="eyebrow">PRIVATE ACCESS</span><h2>Admin sign in</h2>{error && <div className="alert error">{error}</div>}<label>Email<input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label><label>Password<input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required /></label><button className="button full">Sign in</button></form></div>
+      <div className="auth-panel"><form className="auth-form" onSubmit={submit}><span className="eyebrow">PRIVATE ACCESS</span><h2>Admin sign in</h2><label>Email<input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label><label>Password<input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required /></label><button className="button full">Sign in</button></form></div>
     </div>
   );
 }
@@ -29,48 +32,71 @@ export default function AdminPage() {
   const [bookings, setBookings] = useState([]);
   const [applications, setApplications] = useState([]);
   const [services, setServices] = useState([]);
-  const [error, setError] = useState("");
+  const [toast, setToast] = useState(null);
+  const [rejectingProfileId, setRejectingProfileId] = useState("");
+  const [rejectionReason, setRejectionReason] = useState("");
+  const [reviewingId, setReviewingId] = useState("");
   useEffect(() => {
     Promise.all([
       api.get("/admin/stats"),
       api.get("/admin/users"),
       api.get("/admin/bookings"),
       api.get("/providers/applications"),
-      api.get("/services"),
+      api.get("/services/admin"),
     ]).then(([s, u, b, p, sv]) => {
       setStats(s.data.stats);
       setUsers(u.data.users || []);
       setBookings(b.data.bookings || []);
       setApplications(p.data.profiles || []);
       setServices(sv.data.services || []);
-    }).catch((err) => setError(err.response?.data?.message || "Could not load admin data"));
+    }).catch((err) => setToast({ type: "error", message: err.response?.data?.message || "Could not load admin data" }));
   }, []);
 
   async function review(profile, decision) {
-    let rejectionReason = "";
-    if (decision === "rejected") rejectionReason = window.prompt("Rejection reason") || "";
-    if (decision === "rejected" && !rejectionReason) return;
+    const reason = decision === "rejected" ? rejectionReason.trim() : "";
+    if (decision === "rejected" && !reason) {
+      setToast({ type: "error", message: "Please provide a rejection reason" });
+      return;
+    }
+    setReviewingId(profile._id);
     try {
-      await api.patch(`/providers/applications/${profile._id}/review`, { decision, rejectionReason });
-      window.location.reload();
-    } catch (err) { setError(err.response?.data?.message || "Could not review application"); }
+      const { data } = await api.patch(`/providers/applications/${profile._id}/review`, { decision, rejectionReason: reason });
+      setApplications((current) => current.map((item) => item._id === profile._id ? data.profile : item));
+      setRejectingProfileId("");
+      setRejectionReason("");
+      setToast({ type: "success", message: `Provider application ${decision}` });
+    } catch (err) {
+      setToast({ type: "error", message: err.response?.data?.message || "Could not review application" });
+    } finally {
+      setReviewingId("");
+    }
+  }
+
+  async function approveService(service) {
+    try {
+      await api.patch(`/services/${service._id}`, { isApproved: true });
+      setServices((current) => current.map((item) => item._id === service._id ? { ...item, isApproved: true } : item));
+      setToast({ type: "success", message: `${service.name} approved` });
+    } catch (err) {
+      setToast({ type: "error", message: err.response?.data?.message || "Could not approve service" });
+    }
   }
 
   return (
     <div className="dashboard page">
+      <Toast message={toast?.message} type={toast?.type} onClose={() => setToast(null)} />
       <div className="page-heading"><div><span className="eyebrow">ADMIN CONSOLE</span><h1>Operations</h1></div></div>
-      {error && <div className="alert error">{error}</div>}
       <div className="stat-grid">
         {Object.entries(stats || {}).slice(0, 4).map(([key, value]) => <div className="stat-card" key={key}><span>{key.replace(/([A-Z])/g, " $1")}</span><strong>{value}</strong></div>)}
       </div>
       <h2 className="table-title">Provider applications</h2>
-      {applications.length ? <div className="admin-table">{applications.map((p) => <div className="table-row" key={p._id}><div><b>{p.user?.name}</b><small>{p.user?.email}</small></div><span className={`status status-${p.verificationStatus}`}>{p.verificationStatus}</span>{p.verificationStatus === "pending" && <div className="row-actions"><button className="button button-small" onClick={() => review(p, "approved")}>Approve</button><button className="button-ghost" onClick={() => review(p, "rejected")}>Reject</button></div>}</div>)}</div> : <div className="empty-card">No provider applications.</div>}
+      {applications.length ? <div className="admin-table">{applications.map((p) => <div className="table-row" key={p._id}><div><b>{p.user?.name}</b><small>{p.user?.email}</small></div><span className={`status status-${p.verificationStatus}`}>{p.verificationStatus}</span>{p.verificationStatus === "pending" && <div className="row-actions">{rejectingProfileId === p._id ? <><input className="rejection-input" value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} placeholder="Reason for rejection" aria-label="Rejection reason" /><button className="button button-small" disabled={reviewingId === p._id} onClick={() => review(p, "rejected")}>Send</button><button className="button-ghost" onClick={() => { setRejectingProfileId(""); setRejectionReason(""); }}>Cancel</button></> : <><button className="button button-small" disabled={reviewingId === p._id} onClick={() => review(p, "approved")}>Approve</button><button className="button-ghost" onClick={() => { setRejectingProfileId(p._id); setRejectionReason(""); }}>Reject</button></>}</div>}</div>)}</div> : <div className="empty-card">No provider applications.</div>}
       <h2 className="table-title">Users</h2>
       {users.length ? <div className="admin-table">{users.slice(0, 12).map((u) => <div className="table-row" key={u._id}><div><b>{u.name}</b><small>{u.email}</small></div><span>{u.role}</span><span>{u.isActive ? "Active" : "Inactive"}</span></div>)}</div> : <div className="empty-card">No users returned.</div>}
       <h2 className="table-title">Bookings</h2>
       {bookings.length ? <div className="admin-table">{bookings.slice(0, 12).map((b) => <div className="table-row" key={b._id}><div><b>{b.trackingNumber}</b><small>{b.service?.name}</small></div><span>{b.status}</span><span>{b.paymentStatus}</span></div>)}</div> : <div className="empty-card">No bookings returned.</div>}
-      <h2 className="table-title">Active services</h2>
-      {services.length ? <div className="admin-table">{services.slice(0, 12).map((s) => <div className="table-row" key={s._id}><div><b>{s.name}</b><small>{s.category}</small></div><strong>PKR {Number(s.price).toLocaleString()}</strong></div>)}</div> : <div className="empty-card">No active services.</div>}
+      <h2 className="table-title">Services</h2>
+      {services.length ? <div className="admin-table">{services.slice(0, 12).map((s) => <div className="table-row" key={s._id}><div><b>{s.name}</b><small>{s.category} · PKR {Number(s.price).toLocaleString()}</small></div><span className={`status status-${s.isApproved === false ? "pending" : "approved"}`}>{s.isApproved === false ? "pending approval" : "approved"}</span>{s.isApproved === false && <button className="button button-small" onClick={() => approveService(s)}>Approve</button>}</div>)}</div> : <div className="empty-card">No services available.</div>}
     </div>
   );
 }
