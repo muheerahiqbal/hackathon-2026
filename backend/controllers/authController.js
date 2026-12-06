@@ -100,13 +100,16 @@ export const registerUser = async function (req, res) {
       role,
     });
 
-    await sendEmail({
+    const response = sendTokenResponse(res, user, 201);
+    void sendEmail({
       to: user.email,
       subject: "Welcome to Sahulat",
       html: `<p>Welcome to Sahulat! Your ${role} account is ready. We're glad you're here.</p>`,
+    }).catch((error) => {
+      console.error("Welcome email send failed:", error.message);
     });
 
-    return sendTokenResponse(res, user, 201);
+    return response;
   } catch (error) {
     return res.status(500).json({
       success: false,
