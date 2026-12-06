@@ -42,14 +42,42 @@ export default function AdminPage() {
       api.get("/admin/users"),
       api.get("/admin/bookings"),
       api.get("/providers/applications"),
-      api.get("/admin/services"),
-    ]).then(([s, u, b, p, sv]) => {
+    ]).then(([s, u, b, p]) => {
       setStats(s.data.stats);
       setUsers(u.data.users || []);
       setBookings(b.data.bookings || []);
       setApplications(p.data.profiles || []);
-      setServices(sv.data.services || []);
     }).catch((err) => setToast({ type: "error", message: err.response?.data?.message || "Could not load admin data" }));
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let fetching = false;
+
+    async function loadServices() {
+      if (fetching) return;
+      fetching = true;
+      try {
+        const { data } = await api.get("/admin/services");
+        if (active) setServices(data.services || []);
+      } catch (err) {
+        if (active) {
+          setToast({ type: "error", message: err.response?.data?.message || "Could not load services" });
+        }
+      } finally {
+        fetching = false;
+      }
+    }
+
+    loadServices();
+    const intervalId = window.setInterval(loadServices, 5000);
+    window.addEventListener("focus", loadServices);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", loadServices);
+    };
   }, []);
 
   async function review(profile, decision) {
