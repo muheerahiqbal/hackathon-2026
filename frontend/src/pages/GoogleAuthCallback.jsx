@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
 const roleHome = {
@@ -8,11 +8,34 @@ const roleHome = {
   admin: "/admin",
 };
 
+const rolePaths = {
+  customer: ["/account"],
+  provider: ["/provider"],
+  admin: ["/admin"],
+};
+
+function getRoleRedirect(role, requestedPath) {
+  if (requestedPath?.startsWith("/") && !requestedPath.startsWith("//")) {
+    const requestedUrl = new URL(requestedPath, window.location.origin);
+    const allowedPaths = [
+      "/services",
+      "/notifications",
+      ...(rolePaths[role] || []),
+    ];
+    const allowed = allowedPaths.some((path) =>
+      requestedUrl.pathname === path || requestedUrl.pathname.startsWith(`${path}/`)
+    );
+
+    if (allowed) return requestedPath;
+  }
+
+  return roleHome[role] || "/";
+}
+
 export default function GoogleAuthCallback() {
   const { completeGoogleLogin } = useAuth();
   const navigate = useNavigate();
   const started = useRef(false);
-  const [error, setError] = useState("");
 
   useEffect(() => {
     if (started.current) return;
@@ -26,7 +49,7 @@ export default function GoogleAuthCallback() {
     );
 
     if (!token) {
-      setError("Google sign-in did not return a session. Please try again.");
+      navigate("/login?oauthError=google_failed", { replace: true });
       return;
     }
 
@@ -34,28 +57,12 @@ export default function GoogleAuthCallback() {
       .then((user) => {
         const requestedPath = sessionStorage.getItem("sahulat_google_return_to");
         sessionStorage.removeItem("sahulat_google_return_to");
-        const safeRequestedPath =
-          requestedPath?.startsWith("/") && !requestedPath.startsWith("//")
-            ? requestedPath
-            : "";
-        navigate(safeRequestedPath || roleHome[user.role] || "/", { replace: true });
+        navigate(getRoleRedirect(user.role, requestedPath), { replace: true });
       })
-      .catch((authError) => {
-        setError(
-          authError.response?.data?.message ||
-            "Could not finish signing in with Google. Please try again."
-        );
+      .catch(() => {
+        navigate("/login?oauthError=google_failed", { replace: true });
       });
   }, [completeGoogleLogin, navigate]);
-
-  if (error) {
-    return (
-      <div className="page not-found">
-        <div className="alert error" role="alert">{error}</div>
-        <Link className="button" to="/login">Back to sign in</Link>
-      </div>
-    );
-  }
 
   return <div className="page-loader" role="status">Completing Google sign-in...</div>;
 }

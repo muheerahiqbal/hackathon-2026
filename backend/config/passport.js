@@ -72,10 +72,6 @@ if (googleOAuthConfigured) {
               return done(null, false, { code: "account_inactive" });
             }
 
-            if (user.role === "admin") {
-              return done(null, false, { code: "google_admin_not_allowed" });
-            }
-
             return done(null, user);
           }
 
@@ -100,15 +96,12 @@ if (googleOAuthConfigured) {
             const existingUser = await User.findOne({ email });
             if (
               existingUser &&
-              existingUser.isActive &&
-              existingUser.role !== "admin"
+              existingUser.isActive
             ) {
               return done(null, existingUser);
             }
             return done(null, false, {
-              code: existingUser?.role === "admin"
-                ? "google_admin_not_allowed"
-                : "account_inactive",
+              code: existingUser ? "account_inactive" : "google_failed",
             });
           } catch (lookupError) {
             return done(lookupError);

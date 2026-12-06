@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
 
@@ -8,6 +8,11 @@ const objectIdPattern = /^[a-f\d]{24}$/i;
 export default function ServiceDetailPage() {
   const { id } = useParams();
   const [service, setService] = useState(null);
+  const [providerResult, setProviderResult] = useState({
+    serviceId: "",
+    providers: [],
+    error: "",
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [form, setForm] = useState({ providerId: "", serviceAddress: "", scheduledAt: "", description: "" });
@@ -15,6 +20,11 @@ export default function ServiceDetailPage() {
   const [busy, setBusy] = useState(false);
   const { user } = useAuth();
   const navigate = useNavigate();
+  const providerResultMatchesService = providerResult.serviceId === service?._id;
+  const providers = providerResultMatchesService ? providerResult.providers : [];
+  const providersError = providerResultMatchesService ? providerResult.error : "";
+  const providersLoading =
+    user?.role === "customer" && Boolean(service?._id) && !providerResultMatchesService;
 
   useEffect(() => {
     api.get(`/services/${id}`)
@@ -22,6 +32,38 @@ export default function ServiceDetailPage() {
       .catch((err) => setError(err.response?.data?.message || "Service not found"))
       .finally(() => setLoading(false));
   }, [id]);
+
+  useEffect(() => {
+    if (!service?._id || user?.role !== "customer") {
+      return;
+    }
+
+    let active = true;
+    api.get("/providers/available", { params: { serviceId: service._id } })
+      .then(({ data }) => {
+        if (active) {
+          setProviderResult({
+            serviceId: service._id,
+            providers: data.providers || [],
+            error: "",
+          });
+          setForm((current) => ({ ...current, providerId: "" }));
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setProviderResult({
+            serviceId: service._id,
+            providers: [],
+            error: err.response?.data?.message || "Could not load eligible providers",
+          });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [service?._id, user?.role]);
 
   async function createBooking(e) {
     e.preventDefault();
@@ -87,34 +129,52 @@ export default function ServiceDetailPage() {
         <span className="eyebrow">REQUEST A BOOKING</span>
         <h2>Choose your details</h2>
         {bookingError && <div className="alert error">{bookingError}</div>}
-        {user?.role !== "customer" && user && <div className="alert">Only customer accounts can create bookings.</div>}
-        <form onSubmit={createBooking}>
-          <label>Provider account User ID
-            <input
-              value={form.providerId}
-              onChange={(e) => setForm({ ...form, providerId: e.target.value })}
-              placeholder="24-character MongoDB User ID"
-              minLength={24}
-              maxLength={24}
-              pattern="[a-fA-F0-9]{24}"
-              title="Enter the provider's User ID, not their ProviderProfile ID."
-              autoComplete="off"
-              required
-            />
-          </label>
-          <p className="form-note">Use the provider's User ID (not the ProviderProfile ID). They must be approved, available, and offer this service category.</p>
-          <label>Service address
-            <textarea value={form.serviceAddress} onChange={(e) => setForm({ ...form, serviceAddress: e.target.value })} required />
-          </label>
-          <label>Preferred date and time
-            <input type="datetime-local" value={form.scheduledAt} onChange={(e) => setForm({ ...form, scheduledAt: e.target.value })} required />
-          </label>
-          <label>Job details
-            <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-          </label>
-          <button className="button full" disabled={busy || (user && user.role !== "customer")}>{busy ? "Submitting..." : "Request booking"}</button>
-          {!user && <p className="form-note">You will be asked to sign in before booking.</p>}
-        </form>
+        {providersError && <div className="alert error">{providersError}</div>}
+        {!user && (
+          <p className="form-note">
+            <Link to="/login" state={{ from: `/services/${id}` }}>Sign in</Link> to see available providers and request a booking.
+          </p>
+        )}
+        {user && user.role !== "customer" && (
+          <div className="alert">Only customer accounts can create bookings.</div>
+        )}
+        {user?.role === "customer" && (
+          <form onSubmit={createBooking}>
+            <label>Approved provider
+              <select
+                value={form.providerId}
+                onChange={(e) => setForm({ ...form, providerId: e.target.value })}
+                required
+                disabled={providersLoading || providers.length === 0}
+              >
+                <option value="">
+                  {providersLoading
+                    ? "Loading available providers..."
+                    : providers.length
+                      ? "Choose an approved provider"
+                      : "No eligible providers available"}
+                </option>
+                {providers.map((provider) => (
+                  <option value={provider._id} key={provider._id}>
+                    {provider.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>Service address
+              <textarea value={form.serviceAddress} onChange={(e) => setForm({ ...form, serviceAddress: e.target.value })} required />
+            </label>
+            <label>Preferred date and time
+              <input type="datetime-local" value={form.scheduledAt} onChange={(e) => setForm({ ...form, scheduledAt: e.target.value })} required />
+            </label>
+            <label>Job details
+              <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            </label>
+            <button className="button full" disabled={busy || providersLoading || providers.length === 0}>
+              {busy ? "Submitting..." : "Request booking"}
+            </button>
+          </form>
+        )}
       </aside>
     </div>
   );

@@ -11,11 +11,12 @@ export function AuthProvider({ children }) {
       return null;
     }
   });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(
+    () => window.location.pathname !== "/auth/google/callback"
+  );
 
   useEffect(() => {
     if (window.location.pathname === "/auth/google/callback") {
-      setLoading(false);
       return;
     }
 

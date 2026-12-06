@@ -66,10 +66,15 @@ export default function Layout() {
             {dark ? <Sun size={18} /> : <Moon size={18} />}
           </button>
           {user ? (
-            <button className="profile-button" onClick={handleLogout}>
+            <Link
+              className="profile-button"
+              to={dashboard}
+              onClick={() => setMenu(false)}
+              aria-label={`Open ${user.name}'s dashboard`}
+            >
               <span>{user.name?.[0]?.toUpperCase() || "U"}</span>
               <b>{user.name}</b>
-            </button>
+            </Link>
           ) : (
             <Link className="button button-small" to="/register">Join Sahulat</Link>
           )}

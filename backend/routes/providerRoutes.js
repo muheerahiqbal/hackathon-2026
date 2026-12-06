@@ -3,6 +3,7 @@ import express from "express";
 
 import {
   applyAsProvider,
+  getAvailableProvidersForService,
   getMyProviderProfile,
   getProviderApplications,
   reviewProviderApplication,
@@ -14,6 +15,12 @@ import { upload } from "../middleware/uploadMiddleware.js";
 const router = express.Router();
 
 router.use(protect);
+
+router.get(
+  "/available",
+  authorizeRole("customer"),
+  getAvailableProvidersForService
+);
 
 router.post(
   "/apply",

@@ -1,7 +1,67 @@
 
+import mongoose from "mongoose";
 import ProviderProfile from "../models/ProviderProfile.js";
+import Service from "../models/Service.js";
 import User from "../models/User.js";
 import cloudinary, { assertCloudinaryConfigured } from "../config/cloudinary.js";
+
+export const getAvailableProvidersForService = async function (req, res) {
+    try {
+        const { serviceId } = req.query;
+
+        if (!mongoose.Types.ObjectId.isValid(serviceId)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid service ID",
+            });
+        }
+
+        const service = await Service.findOne({
+            _id: serviceId,
+            isActive: true,
+        }).select("category");
+
+        if (!service) {
+            return res.status(404).json({
+                success: false,
+                message: "Service not found or unavailable",
+            });
+        }
+
+        const profiles = await ProviderProfile.find({
+            verificationStatus: "approved",
+            isAvailable: true,
+        }).populate({
+            path: "user",
+            match: { role: "provider", isActive: true },
+            select: "name",
+        });
+
+        const providers = profiles
+            .filter(function (profile) {
+                return profile.user && profile.categories.some(function (category) {
+                    return category.toLowerCase() === service.category.toLowerCase();
+                });
+            })
+            .map(function (profile) {
+                return {
+                    _id: profile.user._id,
+                    name: profile.user.name,
+                };
+            });
+
+        return res.status(200).json({
+            success: true,
+            count: providers.length,
+            providers,
+        });
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: error.message,
+        });
+    }
+};
 
 // Upload documents to Cloudinary
 const uploadDocument = function (file) {

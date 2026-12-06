@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import api from "../services/api";
@@ -9,26 +9,25 @@ const oauthErrorMessages = {
   google_state_invalid: "Google sign-in could not be verified. Please try again.",
   google_email_unverified: "Use a Google account with a verified email address.",
   account_inactive: "Your account is inactive.",
-  google_admin_not_allowed: "Admin accounts must use the admin sign-in page.",
   google_failed: "Google sign-in could not be completed. Please try again.",
 };
+
+function getOAuthError() {
+  const oauthError = new URLSearchParams(window.location.search).get("oauthError");
+  return oauthError
+    ? oauthErrorMessages[oauthError] || oauthErrorMessages.google_failed
+    : "";
+}
 
 export default function AuthPage({ mode }) {
   const registering = mode === "register";
   const [form, setForm] = useState({ name: "", email: "", password: "", role: "customer" });
-  const [error, setError] = useState("");
+  const [error, setError] = useState(getOAuthError);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const { login, register } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-
-  useEffect(() => {
-    const oauthError = new URLSearchParams(location.search).get("oauthError");
-    if (oauthError) {
-      setError(oauthErrorMessages[oauthError] || oauthErrorMessages.google_failed);
-    }
-  }, [location.search]);
 
   function update(e) {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -129,6 +128,11 @@ export default function AuthPage({ mode }) {
             {registering ? "Already have an account?" : "New to Sahulat?"}{" "}
             <Link to={registering ? "/login" : "/register"}>{registering ? "Sign in" : "Create account"}</Link>
           </p>
+          {!registering && (
+            <p className="auth-switch">
+              Administrator? <Link to="/admin/login">Admin sign in</Link>
+            </p>
+          )}
         </form>
       </div>
     </div>
