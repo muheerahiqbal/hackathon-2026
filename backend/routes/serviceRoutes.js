@@ -1,0 +1,28 @@
+
+import express from "express";
+
+import {
+  getServices,
+  getServiceById,
+  createService,
+  updateService,
+  deactivateService,
+} from "../controllers/serviceController.js";
+
+import {
+  protect,
+  authorizeRole,
+} from "../middleware/authMiddleware.js";
+
+const router = express.Router();
+
+// Public catalogue
+router.get("/", getServices);
+router.get("/:id", getServiceById);
+
+// Admin management
+router.post("/", protect, authorizeRole("admin"), createService);
+router.patch("/:id", protect, authorizeRole("admin"), updateService);
+router.delete("/:id", protect, authorizeRole("admin"), deactivateService);
+
+export default router;
