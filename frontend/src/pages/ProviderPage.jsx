@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import api from "../services/api";
 
 export default function ProviderPage() {
   const [profile, setProfile] = useState(null);
   const [bookings, setBookings] = useState([]);
   const [serviceForm, setServiceForm] = useState({ name: "", description: "", category: "", price: "", priceType: "fixed" });
+  const [serviceImage, setServiceImage] = useState(null);
+  const serviceImageInput = useRef(null);
   const [serviceMessage, setServiceMessage] = useState("");
   const [serviceError, setServiceError] = useState("");
   const [serviceBusy, setServiceBusy] = useState(false);
@@ -31,12 +33,19 @@ export default function ProviderPage() {
     setServiceMessage("");
     setServiceError("");
     try {
-      await api.post("/services", {
-        ...serviceForm,
-        price: Number(serviceForm.price),
-      });
+      const formData = new FormData();
+      formData.append("name", serviceForm.name);
+      formData.append("description", serviceForm.description);
+      formData.append("category", serviceForm.category);
+      formData.append("price", serviceForm.price);
+      formData.append("priceType", serviceForm.priceType);
+      if (serviceImage) formData.append("image", serviceImage);
+
+      await api.post("/services", formData);
       setServiceMessage("Service submitted for admin approval.");
       setServiceForm({ name: "", description: "", category: "", price: "", priceType: "fixed" });
+      setServiceImage(null);
+      if (serviceImageInput.current) serviceImageInput.current.value = "";
     } catch (err) {
       setServiceError(err.response?.data?.message || "Could not submit service");
     } finally {
@@ -68,6 +77,7 @@ export default function ProviderPage() {
         <label>Service name<input value={serviceForm.name} onChange={(event) => setServiceForm({ ...serviceForm, name: event.target.value })} required /></label>
         <label>Description<textarea value={serviceForm.description} onChange={(event) => setServiceForm({ ...serviceForm, description: event.target.value })} required /></label>
         <label>Category<input value={serviceForm.category} onChange={(event) => setServiceForm({ ...serviceForm, category: event.target.value })} required /></label>
+        <label>Service image<input ref={serviceImageInput} type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setServiceImage(event.target.files?.[0] || null)} /></label>
         <label>Price (PKR)<input type="number" min="0" step="1" value={serviceForm.price} onChange={(event) => setServiceForm({ ...serviceForm, price: event.target.value })} required /></label>
         <label>Price type<select value={serviceForm.priceType} onChange={(event) => setServiceForm({ ...serviceForm, priceType: event.target.value })}><option value="fixed">Fixed</option><option value="hourly">Hourly</option></select></label>
         <button className="button" disabled={serviceBusy}>{serviceBusy ? "Submitting..." : "Submit for approval"}</button>

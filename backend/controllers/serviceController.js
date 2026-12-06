@@ -1,7 +1,25 @@
 
 import mongoose from "mongoose";
 import Service from "../models/Service.js";
+import cloudinary, { assertCloudinaryConfigured } from "../config/cloudinary.js";
 import { getCustomerVisibleServiceFilter } from "../utils/serviceFilters.js";
+
+const uploadServiceImage = function (file) {
+  assertCloudinaryConfigured();
+
+  return new Promise(function (resolve, reject) {
+    const stream = cloudinary.uploader.upload_stream(
+      { folder: "sahulat/service-images", resource_type: "image" },
+      function (error, result) {
+        if (error) return reject(error);
+        if (!result?.secure_url) return reject(new Error("Cloudinary did not return an image URL"));
+        resolve(result.secure_url);
+      }
+    );
+
+    stream.end(file.buffer);
+  });
+};
 
 // Get all approved, active services
 export const getServices = async function (req, res) {
@@ -90,7 +108,6 @@ export const createService = async function (req, res) {
       category,
       price,
       priceType,
-      imageUrl,
     } = req.body;
 
     if (!name || !description || !category || price === undefined) {
@@ -114,13 +131,22 @@ export const createService = async function (req, res) {
       });
     }
 
+    if (req.file && !["image/jpeg", "image/png", "image/webp"].includes(req.file.mimetype)) {
+      return res.status(400).json({
+        success: false,
+        message: "Service image must be JPG, PNG or WEBP",
+      });
+    }
+
+    const imageUrl = req.file ? await uploadServiceImage(req.file) : "";
+
     const service = await Service.create({
       name,
       description,
       category,
       price: Number(price),
       priceType: priceType || "fixed",
-      imageUrl: imageUrl || "",
+      imageUrl,
       isActive: true,
       isApproved: false,
       approvalStatus: "pending",

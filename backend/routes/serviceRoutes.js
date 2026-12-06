@@ -14,6 +14,7 @@ import {
   protect,
   authorizeRole,
 } from "../middleware/authMiddleware.js";
+import { upload } from "../middleware/uploadMiddleware.js";
 
 const router = express.Router();
 
@@ -23,7 +24,7 @@ router.get("/admin", protect, authorizeRole("admin"), getAllServices);
 router.get("/:id", getServiceById);
 
 // Admin management
-router.post("/", protect, authorizeRole("admin", "provider"), createService);
+router.post("/", protect, authorizeRole("admin", "provider"), upload.single("image"), createService);
 router.patch("/:id", protect, authorizeRole("admin"), updateService);
 router.delete("/:id", protect, authorizeRole("admin"), deactivateService);
 
