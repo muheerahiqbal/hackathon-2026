@@ -3,9 +3,8 @@ import bcrypt from "bcryptjs";
 import User from "../models/User.js";
 import jwt from "jsonwebtoken";
 
-// Generate JWT and send response
-const sendTokenResponse = function (res, user, statusCode = 200) {
-  const token = jwt.sign(
+const createAuthToken = function (user) {
+  return jwt.sign(
     {
       id: user._id,
       role: user.role,
@@ -13,16 +12,22 @@ const sendTokenResponse = function (res, user, statusCode = 200) {
     process.env.JWT_SECRET,
     { expiresIn: "7d" }
   );
+};
 
+const setAuthCookie = function (res, token) {
   const isProduction = process.env.NODE_ENV === "production";
-
   res.cookie("token", token, {
     httpOnly: true,
     secure: isProduction,
     sameSite: isProduction ? "none" : "lax",
     maxAge: 7 * 24 * 60 * 60 * 1000,
   });
+};
 
+// Generate JWT and send response
+const sendTokenResponse = function (res, user, statusCode = 200) {
+  const token = createAuthToken(user);
+  setAuthCookie(res, token);
   return res.status(statusCode).json({
     success: true,
     token,
@@ -33,6 +38,19 @@ const sendTokenResponse = function (res, user, statusCode = 200) {
       role: user.role,
     },
   });
+};
+
+export const googleLoginSuccess = function (req, res) {
+  const token = createAuthToken(req.user);
+  setAuthCookie(res, token);
+
+  const callbackUrl = new URL(
+    "/auth/google/callback",
+    process.env.CLIENT_URL || "http://localhost:5173"
+  );
+  callbackUrl.hash = new URLSearchParams({ token }).toString();
+
+  return res.redirect(callbackUrl.toString());
 };
 
 // Register customer or provider

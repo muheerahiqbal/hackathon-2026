@@ -3,6 +3,8 @@ import { useNavigate, useParams } from "react-router-dom";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
 
+const objectIdPattern = /^[a-f\d]{24}$/i;
+
 export default function ServiceDetailPage() {
   const { id } = useParams();
   const [service, setService] = useState(null);
@@ -27,10 +29,36 @@ export default function ServiceDetailPage() {
       navigate("/login", { state: { from: `/services/${id}` } });
       return;
     }
+
+    const serviceId = service?._id;
+    const providerId = form.providerId.trim();
+    const scheduledDate = new Date(form.scheduledAt);
+
+    if (!objectIdPattern.test(serviceId || "")) {
+      setBookingError("This service has an invalid ID. Please choose it again from the service list.");
+      return;
+    }
+
+    if (!objectIdPattern.test(providerId)) {
+      setBookingError("Enter the provider account's 24-character MongoDB User ID.");
+      return;
+    }
+
+    if (Number.isNaN(scheduledDate.getTime()) || scheduledDate <= new Date()) {
+      setBookingError("Please select a valid future date and time.");
+      return;
+    }
+
     setBusy(true);
     setBookingError("");
     try {
-      await api.post("/bookings", { serviceId: id, ...form });
+      await api.post("/bookings", {
+        serviceId,
+        providerId,
+        serviceAddress: form.serviceAddress.trim(),
+        scheduledAt: scheduledDate.toISOString(),
+        description: form.description.trim(),
+      });
       navigate("/account/bookings");
     } catch (err) {
       setBookingError(err.response?.data?.message || "Could not create booking");
@@ -61,9 +89,20 @@ export default function ServiceDetailPage() {
         {bookingError && <div className="alert error">{bookingError}</div>}
         {user?.role !== "customer" && user && <div className="alert">Only customer accounts can create bookings.</div>}
         <form onSubmit={createBooking}>
-          <label>Approved provider user ID
-            <input value={form.providerId} onChange={(e) => setForm({ ...form, providerId: e.target.value })} placeholder="Provider MongoDB user ID" required />
+          <label>Provider account User ID
+            <input
+              value={form.providerId}
+              onChange={(e) => setForm({ ...form, providerId: e.target.value })}
+              placeholder="24-character MongoDB User ID"
+              minLength={24}
+              maxLength={24}
+              pattern="[a-fA-F0-9]{24}"
+              title="Enter the provider's User ID, not their ProviderProfile ID."
+              autoComplete="off"
+              required
+            />
           </label>
+          <p className="form-note">Use the provider's User ID (not the ProviderProfile ID). They must be approved, available, and offer this service category.</p>
           <label>Service address
             <textarea value={form.serviceAddress} onChange={(e) => setForm({ ...form, serviceAddress: e.target.value })} required />
           </label>

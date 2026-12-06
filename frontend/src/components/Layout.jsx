@@ -8,6 +8,8 @@ export default function Layout() {
   const navigate = useNavigate();
   const [menu, setMenu] = useState(false);
   const [dark, setDark] = useState(() => localStorage.getItem("sahulat_theme") === "dark");
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -15,8 +17,20 @@ export default function Layout() {
   }, [dark]);
 
   async function handleLogout() {
-    await logout();
-    navigate("/");
+    setLoggingOut(true);
+    setLogoutError("");
+    try {
+      await logout();
+    } catch (error) {
+      setLogoutError(
+        error.response?.data?.message ||
+          "Your local session was cleared, but the server could not confirm logout."
+      );
+    } finally {
+      setLoggingOut(false);
+      setMenu(false);
+      navigate("/login", { replace: true });
+    }
   }
 
   const dashboard = user?.role === "admin" ? "/admin" : user?.role === "provider" ? "/provider" : "/account";
@@ -33,6 +47,16 @@ export default function Layout() {
           {user?.role === "customer" && <NavLink to="/account/bookings" onClick={() => setMenu(false)}>My bookings</NavLink>}
           {user && <NavLink to={dashboard} onClick={() => setMenu(false)}>Dashboard</NavLink>}
           {!user && <NavLink to="/login" onClick={() => setMenu(false)}>Sign in</NavLink>}
+          {user && (
+            <button
+              className="nav-logout"
+              type="button"
+              onClick={handleLogout}
+              disabled={loggingOut}
+            >
+              {loggingOut ? "Signing out..." : "Log out"}
+            </button>
+          )}
         </nav>
         <div className="topbar-actions">
           {user && (
@@ -54,6 +78,7 @@ export default function Layout() {
           </button>
         </div>
       </header>
+      {logoutError && <div className="alert error logout-alert" role="alert">{logoutError}</div>}
       <main><Outlet /></main>
       <footer>
         <div className="brand footer-brand"><span className="brand-mark">S</span><span>SAHULAT</span></div>

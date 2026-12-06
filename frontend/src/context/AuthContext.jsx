@@ -14,6 +14,11 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (window.location.pathname === "/auth/google/callback") {
+      setLoading(false);
+      return;
+    }
+
     async function restore() {
       try {
         const { data } = await api.get("/auth/me");
@@ -52,6 +57,21 @@ export function AuthProvider({ children }) {
     return data.user;
   }
 
+  async function completeGoogleLogin(token) {
+    localStorage.setItem("sahulat_token", token);
+    try {
+      const { data } = await api.get("/auth/me");
+      localStorage.setItem("sahulat_user", JSON.stringify(data.user));
+      setUser(data.user);
+      return data.user;
+    } catch (error) {
+      localStorage.removeItem("sahulat_token");
+      localStorage.removeItem("sahulat_user");
+      setUser(null);
+      throw error;
+    }
+  }
+
   async function logout() {
     try {
       await api.post("/auth/logout");
@@ -63,7 +83,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, register, completeGoogleLogin, logout }}>
       {children}
     </AuthContext.Provider>
   );

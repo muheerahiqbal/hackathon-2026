@@ -6,6 +6,7 @@ import HomePage from "./pages/HomePage";
 import ServicesPage from "./pages/ServicesPage";
 import ServiceDetailPage from "./pages/ServiceDetailPage";
 import AuthPage from "./pages/AuthPage";
+import GoogleAuthCallback from "./pages/GoogleAuthCallback";
 import { BookingHistoryPage, CustomerDashboard, WalletPage } from "./pages/DashboardPages";
 import ProviderPage, { ProviderApplyPage } from "./pages/ProviderPage";
 import AdminPage, { AdminLoginPage } from "./pages/AdminPage";
@@ -23,6 +24,7 @@ export default function App() {
             <Route path="/services/:id" element={<ServiceDetailPage />} />
             <Route path="/login" element={<AuthPage mode="login" />} />
             <Route path="/register" element={<AuthPage mode="register" />} />
+            <Route path="/auth/google/callback" element={<GoogleAuthCallback />} />
             <Route path="/admin/login" element={<AdminLoginPage />} />
             <Route element={<ProtectedRoute />}>
               <Route path="/notifications" element={<NotificationsPage />} />
