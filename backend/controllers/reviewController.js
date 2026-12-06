@@ -9,7 +9,12 @@ export const createReview = async function (req, res) {
   try {
     const { bookingId, rating, comment } = req.body;
 
-    if (!bookingId || rating === undefined || !comment) {
+    if (
+      !bookingId ||
+      rating === undefined ||
+      typeof comment !== "string" ||
+      !comment.trim()
+    ) {
       return res.status(400).json({
         success: false,
         message: "Booking, rating and comment are required",
@@ -141,12 +146,19 @@ export const getProviderReviews = async function (req, res) {
 
     const profile = await ProviderProfile.findOne({
       user: providerId,
-    });
+      verificationStatus: "approved",
+    })
+      .select("user bio categories averageRating totalReviews")
+      .populate({
+        path: "user",
+        match: { role: "provider", isActive: { $ne: false } },
+        select: "name",
+      });
 
-    if (!profile) {
+    if (!profile?.user) {
       return res.status(404).json({
         success: false,
-        message: "Provider profile not found",
+        message: "Approved provider profile not found",
       });
     }
 
@@ -158,6 +170,36 @@ export const getProviderReviews = async function (req, res) {
       success: true,
       averageRating: profile.averageRating,
       totalReviews: profile.totalReviews,
+      provider: {
+        _id: profile.user._id,
+        name: profile.user.name,
+        bio: profile.bio,
+        categories: profile.categories,
+      },
+      reviews,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+export const getMyReviews = async function (req, res) {
+  try {
+    const reviews = await Review.find({ customer: req.user._id })
+      .populate({
+        path: "booking",
+        select: "trackingNumber service",
+        populate: { path: "service", select: "name category" },
+      })
+      .populate("provider", "name")
+      .sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      count: reviews.length,
       reviews,
     });
   } catch (error) {

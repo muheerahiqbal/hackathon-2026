@@ -32,6 +32,8 @@ export default function AdminPage() {
   const [bookings, setBookings] = useState([]);
   const [applications, setApplications] = useState([]);
   const [services, setServices] = useState([]);
+  const [feedback, setFeedback] = useState([]);
+  const [feedbackLoading, setFeedbackLoading] = useState(true);
   const [toast, setToast] = useState(null);
   const [rejectingProfileId, setRejectingProfileId] = useState("");
   const [rejectionReason, setRejectionReason] = useState("");
@@ -42,12 +44,15 @@ export default function AdminPage() {
       api.get("/admin/users"),
       api.get("/admin/bookings"),
       api.get("/providers/applications"),
-    ]).then(([s, u, b, p]) => {
+      api.get("/feedback/admin"),
+    ]).then(([s, u, b, p, f]) => {
       setStats(s.data.stats);
       setUsers(u.data.users || []);
       setBookings(b.data.bookings || []);
       setApplications(p.data.profiles || []);
-    }).catch((err) => setToast({ type: "error", message: err.response?.data?.message || "Could not load admin data" }));
+      setFeedback(f.data.feedback || []);
+    }).catch((err) => setToast({ type: "error", message: err.response?.data?.message || "Could not load admin data" }))
+      .finally(() => setFeedbackLoading(false));
   }, []);
 
   useEffect(() => {
@@ -70,13 +75,20 @@ export default function AdminPage() {
     }
 
     loadServices();
-    const intervalId = window.setInterval(loadServices, 5000);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") loadServices();
+    }, 30000);
     window.addEventListener("focus", loadServices);
+    const loadWhenVisible = () => {
+      if (document.visibilityState === "visible") loadServices();
+    };
+    document.addEventListener("visibilitychange", loadWhenVisible);
 
     return () => {
       active = false;
       window.clearInterval(intervalId);
       window.removeEventListener("focus", loadServices);
+      document.removeEventListener("visibilitychange", loadWhenVisible);
     };
   }, []);
 
@@ -132,6 +144,26 @@ export default function AdminPage() {
             : s.approvalStatus || (s.isApproved === false ? "pending" : "approved");
         return <div className="table-row" key={s._id}><div><b>{s.name}</b><small>{s.category} · PKR {Number(s.price).toLocaleString()}</small></div><span className={`status status-${approvalStatus}`}>{approvalStatus}</span>{approvalStatus === "pending" && <div className="row-actions"><button className="button button-small" onClick={() => reviewService(s, "approved")}>Approve</button><button className="button-ghost" onClick={() => reviewService(s, "rejected")}>Reject</button></div>}</div>;
       })}</div> : <div className="empty-card">No services available.</div>}
+      <h2 className="table-title">Customer feedback</h2>
+      {feedbackLoading ? <div className="loading-card">Loading customer feedback...</div> : feedback.length ? (
+        <div className="feedback-admin-list">
+          {feedback.map((item) => (
+            <article className="feedback-admin-card" key={item._id}>
+              <div className="feedback-admin-heading">
+                <div>
+                  <strong>{item.user?.name || "Account unavailable"}</strong>
+                  <small>{item.user?.email} · {item.user?.role}</small>
+                </div>
+                <div>
+                  <span className="status">{item.category}</span>
+                  <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
+                </div>
+              </div>
+              <p>{item.message}</p>
+            </article>
+          ))}
+        </div>
+      ) : <div className="empty-card">No customer feedback submitted yet.</div>}
     </div>
   );
 }

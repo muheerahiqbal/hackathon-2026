@@ -12,8 +12,26 @@ const transporter = nodemailer.createTransport({
 });
 
 export const sendEmail = async function ({ to, subject, html }) {
-  if (!to || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
-    return;
+  const missingSettings = [
+    ["SMTP_HOST", process.env.SMTP_HOST],
+    ["SMTP_USER", process.env.SMTP_USER],
+    ["SMTP_PASS", process.env.SMTP_PASS],
+    ["EMAIL_FROM", process.env.EMAIL_FROM],
+  ]
+    .filter(function ([, value]) {
+      return !value;
+    })
+    .map(function ([name]) {
+      return name;
+    });
+
+  if (!to || missingSettings.length) {
+    console.error(
+      !to
+        ? "Email not sent: recipient is missing"
+        : `Email not sent: missing configuration ${missingSettings.join(", ")}`
+    );
+    return false;
   }
 
   try {
@@ -23,7 +41,9 @@ export const sendEmail = async function ({ to, subject, html }) {
       subject,
       html,
     });
+    return true;
   } catch (error) {
     console.error("Email send failed:", error.message);
+    return false;
   }
 };

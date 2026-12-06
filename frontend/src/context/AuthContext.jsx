@@ -1,7 +1,6 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import api from "../services/api";
-
-const AuthContext = createContext(null);
+import { AuthContext } from "./AuthContextCore";
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
@@ -79,6 +78,7 @@ export function AuthProvider({ children }) {
     } finally {
       localStorage.removeItem("sahulat_token");
       localStorage.removeItem("sahulat_user");
+      sessionStorage.removeItem("sahulat_google_return_to");
       setUser(null);
     }
   }
@@ -89,5 +89,3 @@ export function AuthProvider({ children }) {
     </AuthContext.Provider>
   );
 }
-
-export const useAuth = () => useContext(AuthContext);

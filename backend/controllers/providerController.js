@@ -5,10 +5,20 @@ import Service from "../models/Service.js";
 import User from "../models/User.js";
 import cloudinary, { assertCloudinaryConfigured } from "../config/cloudinary.js";
 import { getCustomerVisibleServiceFilter } from "../utils/serviceFilters.js";
+import { createNotification, notifyAdmins } from "../utils/createNotification.js";
+import { sendEmail } from "../utils/sendEmail.js";
+import {
+    providerApplicationDecisionEmail,
+    providerApplicationSubmittedEmail,
+} from "../utils/emailTemplates.js";
+import {
+    providerOffersService,
+    providerServesAddress,
+} from "../utils/providerEligibility.js";
 
 export const getAvailableProvidersForService = async function (req, res) {
     try {
-        const { serviceId } = req.query;
+        const { serviceId, serviceAddress } = req.query;
 
         if (!mongoose.Types.ObjectId.isValid(serviceId)) {
             return res.status(400).json({
@@ -20,7 +30,7 @@ export const getAvailableProvidersForService = async function (req, res) {
         const service = await Service.findOne({
             _id: serviceId,
             ...getCustomerVisibleServiceFilter(),
-        }).select("category");
+        }).select("category name");
 
         if (!service) {
             return res.status(404).json({
@@ -40,9 +50,15 @@ export const getAvailableProvidersForService = async function (req, res) {
 
         const providers = profiles
             .filter(function (profile) {
-                return profile.user && profile.categories.some(function (category) {
-                    return category.toLowerCase() === service.category.toLowerCase();
-                });
+                return (
+                    profile.user &&
+                    providerOffersService(profile.categories, service) &&
+                    (!serviceAddress ||
+                        providerServesAddress(
+                            profile.serviceAreas,
+                            serviceAddress
+                        ))
+                );
             })
             .map(function (profile) {
                 return {
@@ -162,6 +178,25 @@ export const applyAsProvider = async function (req, res) {
             profile = await ProviderProfile.create(profileData);
         }
 
+        try {
+            await notifyAdmins({
+                title: "New provider application",
+                message: `${req.user.name} submitted a provider application`,
+                type: "verification",
+            });
+        } catch (notificationError) {
+            console.error(
+                "Provider application notification failed:",
+                notificationError.message
+            );
+        }
+
+        void sendEmail({
+            to: req.user.email,
+            subject: "Provider application received",
+            html: providerApplicationSubmittedEmail(req.user.name),
+        });
+
         return res.status(201).json({
             success: true,
             message: "Provider application submitted",
@@ -249,6 +284,7 @@ export const reviewProviderApplication = async function (req, res) {
             });
         }
 
+        const previousStatus = profile.verificationStatus;
         profile.verificationStatus = decision;
         profile.rejectionReason =
             decision === "rejected" ? rejectionReason : "";
@@ -257,6 +293,41 @@ export const reviewProviderApplication = async function (req, res) {
 
         const updatedProfile = await ProviderProfile.findById(profile._id)
             .populate("user", "name email");
+
+        if (previousStatus !== decision) {
+            try {
+                await createNotification({
+                    recipient: profile.user,
+                    title:
+                        decision === "approved"
+                            ? "Provider application approved"
+                            : "Provider application update",
+                    message:
+                        decision === "approved"
+                            ? "Your provider application has been approved"
+                            : `Your provider application was not approved: ${rejectionReason}`,
+                    type: "verification",
+                });
+            } catch (notificationError) {
+                console.error(
+                    "Provider review notification failed:",
+                    notificationError.message
+                );
+            }
+
+            void sendEmail({
+                to: updatedProfile.user.email,
+                subject:
+                    decision === "approved"
+                        ? "Your provider application is approved"
+                        : "Update on your provider application",
+                html: providerApplicationDecisionEmail(
+                    updatedProfile.user.name,
+                    decision,
+                    rejectionReason
+                ),
+            });
+        }
 
         return res.status(200).json({
             success: true,

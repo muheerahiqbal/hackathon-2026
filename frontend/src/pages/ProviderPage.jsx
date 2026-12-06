@@ -1,8 +1,18 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import api from "../services/api";
+import ReviewList from "../components/ReviewList";
+import { useAuth } from "../context/useAuth";
 
 export default function ProviderPage() {
+  const { user } = useAuth();
   const [profile, setProfile] = useState(null);
+  const [reviewResult, setReviewResult] = useState({
+    providerId: "",
+    data: null,
+    loading: false,
+    error: "",
+  });
   const [bookings, setBookings] = useState([]);
   const [serviceForm, setServiceForm] = useState({ name: "", description: "", category: "", price: "", priceType: "fixed" });
   const [serviceImage, setServiceImage] = useState(null);
@@ -17,6 +27,41 @@ export default function ProviderPage() {
     api.get("/providers/me").then(({ data }) => setProfile(data.profile)).catch((err) => setProfileError(err.response?.data?.message || "Application not found"));
     api.get("/bookings").then(({ data }) => setBookings(data.bookings || [])).catch((err) => setError(err.response?.data?.message || "Could not load jobs"));
   }, []);
+
+  useEffect(() => {
+    if (profile?.verificationStatus !== "approved" || !user?._id) {
+      return undefined;
+    }
+
+    let active = true;
+    api.get(`/reviews/provider/${user._id}`)
+      .then(({ data }) => {
+        if (active) {
+          setReviewResult({
+            providerId: user._id,
+            data,
+            loading: false,
+            error: "",
+          });
+        }
+      })
+      .catch((requestError) => {
+        if (active) {
+          setReviewResult({
+            providerId: user._id,
+            data: null,
+            loading: false,
+            error:
+              requestError.response?.data?.message ||
+              "Could not load your reviews",
+          });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [profile?.verificationStatus, user?._id]);
 
   async function updateStatus(booking, status) {
     try {
@@ -68,7 +113,22 @@ export default function ProviderPage() {
         <div className="profile-status">
           <div><span>APPLICATION STATUS</span><strong className={`status status-${profile.verificationStatus}`}>{profile.verificationStatus}</strong></div>
           {profile.rejectionReason && <p>Reason: {profile.rejectionReason}</p>}
+          {profile.verificationStatus === "approved" && (
+            <Link className="text-link" to={`/providers/${user?._id}`}>
+              View public profile
+            </Link>
+          )}
         </div>
+      )}
+      {profile?.verificationStatus === "approved" && (
+        <ReviewList
+          title="Reviews for my profile"
+          reviews={reviewResult.data?.reviews || []}
+          averageRating={reviewResult.data?.averageRating || 0}
+          totalReviews={reviewResult.data?.totalReviews || 0}
+          loading={reviewResult.providerId !== user?._id || reviewResult.loading}
+          error={reviewResult.providerId === user?._id ? reviewResult.error : ""}
+        />
       )}
       <h2 className="table-title">Submit a service</h2>
       {serviceMessage && <div className="alert success">{serviceMessage}</div>}

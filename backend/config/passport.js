@@ -86,6 +86,7 @@ if (googleOAuthConfigured) {
             role: req.googleOAuthContext?.role || "customer",
           });
 
+          req.googleOAuthContext.isNewUser = true;
           return done(null, user);
         } catch (error) {
           if (error.code !== 11000) {

@@ -3,6 +3,10 @@ import mongoose from "mongoose";
 import Wallet from "../models/Wallet.js";
 import Booking from "../models/Booking.js";
 import Transaction from "../models/Transaction.js";
+import {
+  createNotification,
+  notifyAdmins,
+} from "../utils/createNotification.js";
 
 // Get customer's wallet
 export const getMyWallet = async function (req, res) {
@@ -45,6 +49,7 @@ export const payForBooking = async function (req, res) {
     await session.withTransaction(async function () {
       const existingTransaction = await Transaction.findOne({
         idempotencyKey,
+        user: userId,
       }).session(session);
 
       if (existingTransaction) {
@@ -115,6 +120,7 @@ export const payForBooking = async function (req, res) {
         alreadyPaid: false,
         transaction,
         remainingBalance: wallet.balance,
+        booking,
       };
     });
 
@@ -125,6 +131,42 @@ export const payForBooking = async function (req, res) {
         transaction: result.transaction,
       });
     }
+
+    const paymentNotifications = [
+      createNotification({
+        recipient: userId,
+        title: "Payment successful",
+        message: `Payment for ${result.booking.trackingNumber} was successful`,
+        type: "payment",
+        booking: result.booking._id,
+      }),
+      createNotification({
+        recipient: result.booking.provider,
+        title: "Booking payment received",
+        message: `Payment was received for ${result.booking.trackingNumber}`,
+        type: "payment",
+        booking: result.booking._id,
+      }),
+      notifyAdmins({
+        title: "Booking payment received",
+        message: `Payment was received for ${result.booking.trackingNumber}`,
+        type: "payment",
+        booking: result.booking._id,
+      }),
+    ];
+
+    await Promise.all(
+      paymentNotifications.map(async function (notification) {
+        try {
+          await notification;
+        } catch (notificationError) {
+          console.error(
+            "Payment notification failed:",
+            notificationError.message
+          );
+        }
+      })
+    );
 
     return res.status(200).json({
       success: true,

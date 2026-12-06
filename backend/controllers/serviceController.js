@@ -1,8 +1,10 @@
 
 import mongoose from "mongoose";
 import Service from "../models/Service.js";
+import User from "../models/User.js";
 import cloudinary, { assertCloudinaryConfigured } from "../config/cloudinary.js";
 import { getCustomerVisibleServiceFilter } from "../utils/serviceFilters.js";
+import { createNotification, notifyAdmins } from "../utils/createNotification.js";
 
 const uploadServiceImage = function (file) {
   assertCloudinaryConfigured();
@@ -23,6 +25,7 @@ const uploadServiceImage = function (file) {
 
 // Get all approved, active services
 export const getServices = async function (req, res) {
+  res.set("Cache-Control", "no-store");
   try {
     const { category, search } = req.query;
 
@@ -55,6 +58,7 @@ export const getServices = async function (req, res) {
 
 // Get one service
 export const getServiceById = async function (req, res) {
+  res.set("Cache-Control", "no-store");
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({
@@ -102,6 +106,13 @@ export const getAllServices = async function (req, res) {
 // Admin creates service
 export const createService = async function (req, res) {
   try {
+    if (!req.body || typeof req.body !== "object") {
+      return res.status(400).json({
+        success: false,
+        message: "Service form data was not parsed. Submit valid multipart/form-data or JSON.",
+      });
+    }
+
     const {
       name,
       description,
@@ -152,6 +163,21 @@ export const createService = async function (req, res) {
       approvalStatus: "pending",
       createdBy: req.user._id,
     });
+
+    if (req.user.role === "provider") {
+      try {
+        await notifyAdmins({
+          title: "New service submitted",
+          message: `${req.user.name} submitted ${service.name} for approval`,
+          type: "system",
+        });
+      } catch (notificationError) {
+        console.error(
+          "Service submission notification failed:",
+          notificationError.message
+        );
+      }
+    }
 
     return res.status(201).json({
       success: true,
@@ -235,6 +261,19 @@ export const updateService = async function (req, res) {
       });
     }
 
+    const previousService = updates.approvalStatus !== undefined
+      ? await Service.findById(req.params.id).select(
+          "approvalStatus isApproved createdBy"
+        )
+      : null;
+
+    if (updates.approvalStatus !== undefined && !previousService) {
+      return res.status(404).json({
+        success: false,
+        message: "Service not found",
+      });
+    }
+
     const service = await Service.findByIdAndUpdate(
       req.params.id,
       { $set: updates },
@@ -246,6 +285,44 @@ export const updateService = async function (req, res) {
         success: false,
         message: "Service not found",
       });
+    }
+
+    const previousApprovalStatus =
+      previousService?.approvalStatus ||
+      (previousService?.isApproved === true ? "approved" : "pending");
+    const creatorId = previousService?.createdBy;
+
+    if (
+      previousService &&
+      previousApprovalStatus !== service.approvalStatus &&
+      creatorId?.toString() !== req.user._id.toString()
+    ) {
+      try {
+        const provider = await User.findOne({
+          _id: creatorId,
+          role: "provider",
+        }).select("_id");
+
+        if (provider) {
+          await createNotification({
+            recipient: provider._id,
+            title:
+              service.approvalStatus === "approved"
+                ? "Service approved"
+                : "Service update",
+            message:
+              service.approvalStatus === "approved"
+                ? `${service.name} is now visible to customers`
+                : `${service.name} was not approved`,
+            type: "system",
+          });
+        }
+      } catch (notificationError) {
+        console.error(
+          "Service approval notification failed:",
+          notificationError.message
+        );
+      }
     }
 
     return res.status(200).json({

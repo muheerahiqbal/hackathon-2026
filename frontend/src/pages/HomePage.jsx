@@ -2,14 +2,57 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, Clock3, ShieldCheck, Sparkles } from "lucide-react";
 import api from "../services/api";
+import ServiceArtwork from "../components/ServiceArtwork";
 
 export default function HomePage() {
   const [services, setServices] = useState([]);
+  const [serviceError, setServiceError] = useState("");
   const [query, setQuery] = useState("");
   const navigate = useNavigate();
 
   useEffect(() => {
-    api.get("/services").then(({ data }) => setServices(data.services || [])).catch(() => setServices([]));
+    let active = true;
+    let fetching = false;
+
+    async function loadServices() {
+      if (fetching) return;
+      fetching = true;
+      try {
+        const { data } = await api.get("/services", {
+          headers: { "Cache-Control": "no-cache" },
+        });
+        if (active) {
+          setServices(data.services || []);
+          setServiceError("");
+        }
+      } catch (requestError) {
+        if (active) {
+          setServiceError(
+            requestError.response?.data?.message ||
+              "Sahulat's service catalogue is unavailable. Check that the API server is running."
+          );
+        }
+      } finally {
+        fetching = false;
+      }
+    }
+
+    loadServices();
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") loadServices();
+    }, 30000);
+    window.addEventListener("focus", loadServices);
+    const loadWhenVisible = () => {
+      if (document.visibilityState === "visible") loadServices();
+    };
+    document.addEventListener("visibilitychange", loadWhenVisible);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", loadServices);
+      document.removeEventListener("visibilitychange", loadWhenVisible);
+    };
   }, []);
 
   function search(e) {
@@ -21,9 +64,9 @@ export default function HomePage() {
     <>
       <section className="hero-section">
         <div className="hero-copy">
-          <span className="eyebrow">EVERYDAY HELP, DONE WELL</span>
-          <h1>Care for your home.<br /><em>Confidence for every day.</em></h1>
-          <p>Find verified local professionals for home, health and essential services across Pakistan.</p>
+          <span className="eyebrow">YOUR TO-DO LIST HAS A LOCAL BACKUP</span>
+          <h1>Home tasks, meet<br /><em>your local pro.</em></h1>
+          <p>Browse services, book a verified provider, and follow each job from request to completion.</p>
           <form className="search-bar" onSubmit={search}>
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="What service do you need?" />
             <button className="button" type="submit">Find a service <ArrowRight size={18} /></button>
@@ -38,7 +81,7 @@ export default function HomePage() {
           <div className="hero-orbit orbit-one"></div>
           <div className="hero-orbit orbit-two"></div>
           <div className="hero-card main-card"><span>✦</span><b>Trusted help</b><small>Nearby professionals</small></div>
-          <div className="hero-card small-card"><b>4.9</b><small>Average rating</small></div>
+          <div className="hero-card small-card"><b>One place</b><small>From request to done</small></div>
         </div>
       </section>
 
@@ -47,13 +90,12 @@ export default function HomePage() {
           <div><span className="eyebrow">EXPLORE SAHULAT</span><h2>Services for real life</h2></div>
           <Link className="text-link" to="/services">View all <ArrowRight size={16} /></Link>
         </div>
+        {serviceError && <div className="alert error" role="alert">{serviceError}</div>}
         {services.length ? (
           <div className="service-grid">
             {services.slice(0, 6).map((service, index) => (
               <Link className="service-card" to={`/services/${service._id}`} key={service._id}>
-                <div className={`service-art tone-${index % 4}`}>
-                  <span>{service.category?.slice(0, 2).toUpperCase()}</span>
-                </div>
+                <ServiceArtwork service={service} className="service-art" toneClass={`tone-${index % 4}`} />
                 <div className="service-card-copy">
                   <span>{service.category}</span>
                   <h3>{service.name}</h3>
@@ -62,7 +104,7 @@ export default function HomePage() {
               </Link>
             ))}
           </div>
-        ) : (
+        ) : serviceError ? null : (
           <div className="empty-card">Service listings will appear when the backend catalogue is available.</div>
         )}
       </section>

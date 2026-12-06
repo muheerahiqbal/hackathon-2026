@@ -3,6 +3,7 @@ import express from "express";
 import {
   createReview,
   getProviderReviews,
+  getMyReviews,
 } from "../controllers/reviewController.js";
 
 import { protect, authorizeRole } from "../middleware/authMiddleware.js";
@@ -13,6 +14,7 @@ const router = express.Router();
 router.get("/provider/:providerId", getProviderReviews);
 
 // Protected: only customers can submit reviews
+router.get("/mine", protect, authorizeRole("customer"), getMyReviews);
 router.post(
   "/",
   protect,

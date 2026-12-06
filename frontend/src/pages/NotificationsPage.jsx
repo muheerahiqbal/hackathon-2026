@@ -1,49 +1,58 @@
-import { useEffect, useState } from "react";
-import { io } from "socket.io-client";
+import { useState } from "react";
 import api from "../services/api";
+import { useNotifications } from "../context/useNotifications";
 
 export default function NotificationsPage() {
-  const [notifications, setNotifications] = useState([]);
-  const [error, setError] = useState("");
-
-  async function load() {
-    try {
-      const { data } = await api.get("/notifications");
-      setNotifications(data.notifications || []);
-    } catch (err) {
-      setError(err.response?.data?.message || "Could not load notifications");
-    }
-  }
-  useEffect(() => {
-    load();
-    const token = localStorage.getItem("sahulat_token");
-    if (!token) return;
-    const socket = io(import.meta.env.VITE_API_URL || "http://localhost:5000", {
-      auth: { token },
-      withCredentials: true,
-    });
-    socket.on("notification:new", load);
-    return () => socket.disconnect();
-  }, []);
+  const { notifications, unreadCount, error, refresh } = useNotifications();
+  const [actionError, setActionError] = useState("");
 
   async function markAll() {
-    await api.patch("/notifications/read-all");
-    load();
+    try {
+      await api.patch("/notifications/read-all");
+      await refresh();
+      setActionError("");
+    } catch (err) {
+      setActionError(err.response?.data?.message || "Could not mark notifications as read");
+    }
   }
   async function markOne(id) {
-    await api.patch(`/notifications/${id}/read`);
-    load();
+    try {
+      await api.patch(`/notifications/${id}/read`);
+      await refresh();
+      setActionError("");
+    } catch (err) {
+      setActionError(err.response?.data?.message || "Could not mark notification as read");
+    }
   }
 
   return (
     <div className="dashboard page">
-      <div className="page-heading"><div><span className="eyebrow">UPDATES</span><h1>Notifications</h1></div><button className="button-ghost" onClick={markAll}>Mark all read</button></div>
-      {error && <div className="alert error">{error}</div>}
+      <div className="page-heading">
+        <div>
+          <span className="eyebrow">UPDATES · {unreadCount} UNREAD</span>
+          <h1>Notifications</h1>
+        </div>
+        <button
+          className="button-ghost"
+          onClick={markAll}
+          disabled={!unreadCount}
+        >
+          Mark all read
+        </button>
+      </div>
+      {(error || actionError) && (
+        <div className="alert error" role="alert">{actionError || error}</div>
+      )}
       {notifications.length ? <div className="notification-list">{notifications.map((n) => (
-        <button className={n.isRead ? "notification read" : "notification"} key={n._id} onClick={() => markOne(n._id)}>
+        <button
+          className={n.isRead ? "notification read" : "notification"}
+          key={n._id}
+          onClick={() => markOne(n._id)}
+          aria-label={`${n.isRead ? "Read" : "Unread"} notification: ${n.title}`}
+        >
           <span className="notification-dot"></span><div><h3>{n.title}</h3><p>{n.message}</p><small>{new Date(n.createdAt).toLocaleString()}</small></div>
         </button>
-      ))}</div> : <div className="empty-card">No notifications yet.</div>}
+      ))}</div> : error ? null : <div className="empty-card">No notifications yet.</div>}
     </div>
   );
 }

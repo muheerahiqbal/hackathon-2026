@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import User from "../models/User.js";
 import jwt from "jsonwebtoken";
 import { sendEmail } from "../utils/sendEmail.js";
+import { welcomeEmail } from "../utils/emailTemplates.js";
 
 const createAuthToken = function (user) {
   return jwt.sign(
@@ -44,6 +45,14 @@ const sendTokenResponse = function (res, user, statusCode = 200) {
 export const googleLoginSuccess = function (req, res) {
   const token = createAuthToken(req.user);
   setAuthCookie(res, token);
+
+  if (req.googleOAuthContext?.isNewUser) {
+    void sendEmail({
+      to: req.user.email,
+      subject: "Welcome to Sahulat",
+      html: welcomeEmail(req.user.name, req.user.role),
+    });
+  }
 
   const callbackUrl = new URL(
     "/auth/google/callback",
@@ -104,9 +113,7 @@ export const registerUser = async function (req, res) {
     void sendEmail({
       to: user.email,
       subject: "Welcome to Sahulat",
-      html: `<p>Welcome to Sahulat! Your ${role} account is ready. We're glad you're here.</p>`,
-    }).catch((error) => {
-      console.error("Welcome email send failed:", error.message);
+      html: welcomeEmail(user.name, role),
     });
 
     return response;
@@ -262,6 +269,12 @@ export const registerAdmin = async function (req, res) {
       email: normalizedEmail,
       password: hashedPassword,
       role: "admin",
+    });
+
+    void sendEmail({
+      to: admin.email,
+      subject: "Welcome to Sahulat",
+      html: welcomeEmail(admin.name, "admin"),
     });
 
     return sendTokenResponse(res, admin, 201);

@@ -6,7 +6,19 @@ import { getCustomerVisibleServiceFilter } from "../utils/serviceFilters.js";
 import ProviderProfile from "../models/ProviderProfile.js";
 import User from "../models/User.js";
 import { generateTrackingNumber } from "../utils/generateTrackingNumber.js";
-import { createNotification } from "../utils/createNotification.js";
+import {
+  createNotification,
+  notifyAdmins,
+} from "../utils/createNotification.js";
+import {
+  providerOffersService,
+  providerServesAddress,
+} from "../utils/providerEligibility.js";
+import { sendEmail } from "../utils/sendEmail.js";
+import {
+  bookingCreatedEmail,
+  bookingStatusEmail,
+} from "../utils/emailTemplates.js";
 
 // Create a booking
 export const createBooking = async function (req, res) {
@@ -83,16 +95,17 @@ export const createBooking = async function (req, res) {
       });
     }
 
-    const providerOffersCategory = providerProfile.categories.some(
-      function (category) {
-        return category.toLowerCase() === service.category.toLowerCase();
-      }
-    );
-
-    if (!providerOffersCategory) {
+    if (!providerOffersService(providerProfile.categories, service)) {
       return res.status(400).json({
         success: false,
         message: "This provider does not offer this service category",
+      });
+    }
+
+    if (!providerServesAddress(providerProfile.serviceAreas, serviceAddress)) {
+      return res.status(400).json({
+        success: false,
+        message: "This provider does not serve the requested service area",
       });
     }
 
@@ -117,23 +130,67 @@ export const createBooking = async function (req, res) {
       ],
     });
 
-    // Notify provider about the new booking
-    try {
-      await createNotification({
+    const notifications = [
+      createNotification({
         recipient: providerId,
         title: "New booking request",
         message: `You have received a new booking request: ${trackingNumber}`,
         type: "booking",
         booking: booking._id,
-      });
-    } catch (notificationError) {
-      console.error("Booking notification failed:", notificationError.message);
-    }
+      }),
+      createNotification({
+        recipient: req.user._id,
+        title: "Booking request submitted",
+        message: `Your booking request ${trackingNumber} was submitted`,
+        type: "booking",
+        booking: booking._id,
+      }),
+      notifyAdmins({
+        title: "New booking request",
+        message: `A customer submitted booking ${trackingNumber}`,
+        type: "booking",
+        booking: booking._id,
+      }),
+    ];
+
+    await Promise.all(
+      notifications.map(async function (notification) {
+        try {
+          await notification;
+        } catch (notificationError) {
+          console.error(
+            "Booking notification failed:",
+            notificationError.message
+          );
+        }
+      })
+    );
 
     const populatedBooking = await Booking.findById(booking._id)
       .populate("customer", "name email")
       .populate("provider", "name email")
       .populate("service", "name category price");
+
+    void sendEmail({
+      to: populatedBooking.customer.email,
+      subject: "Your booking request is in",
+      html: bookingCreatedEmail({
+        name: populatedBooking.customer.name,
+        serviceName: populatedBooking.service.name,
+        trackingNumber,
+        recipientRole: "customer",
+      }),
+    });
+    void sendEmail({
+      to: populatedBooking.provider.email,
+      subject: "New booking request",
+      html: bookingCreatedEmail({
+        name: populatedBooking.provider.name,
+        serviceName: populatedBooking.service.name,
+        trackingNumber,
+        recipientRole: "provider",
+      }),
+    });
 
     return res.status(201).json({
       success: true,
@@ -360,6 +417,23 @@ export const updateBookingStatus = async function (req, res) {
       .populate("provider", "name email")
       .populate("service", "name category price")
       .populate("statusHistory.changedBy", "name role");
+
+    const emailRecipients = isAdmin
+      ? [updatedBooking.customer, updatedBooking.provider]
+      : [isProvider ? updatedBooking.customer : updatedBooking.provider];
+
+    for (const recipient of emailRecipients) {
+      void sendEmail({
+        to: recipient.email,
+        subject: `Booking update: ${status}`,
+        html: bookingStatusEmail({
+          name: recipient.name,
+          serviceName: updatedBooking.service.name,
+          trackingNumber: updatedBooking.trackingNumber,
+          status,
+        }),
+      });
+    }
 
     return res.status(200).json({
       success: true,
