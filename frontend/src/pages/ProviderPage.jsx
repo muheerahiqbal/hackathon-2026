@@ -1,0 +1,100 @@
+import { useEffect, useState } from "react";
+import api from "../services/api";
+
+export default function ProviderPage() {
+  const [profile, setProfile] = useState(null);
+  const [bookings, setBookings] = useState([]);
+  const [profileError, setProfileError] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api.get("/providers/me").then(({ data }) => setProfile(data.profile)).catch((err) => setProfileError(err.response?.data?.message || "Application not found"));
+    api.get("/bookings").then(({ data }) => setBookings(data.bookings || [])).catch((err) => setError(err.response?.data?.message || "Could not load jobs"));
+  }, []);
+
+  async function updateStatus(booking, status) {
+    try {
+      await api.patch(`/bookings/${booking._id}/status`, { status });
+      window.location.reload();
+    } catch (err) {
+      setError(err.response?.data?.message || "Could not update status");
+    }
+  }
+
+  const nextStatus = {
+    Requested: "Accepted",
+    Accepted: "On the way",
+    "On the way": "In Progress",
+    "In Progress": "Completed",
+  };
+
+  return (
+    <div className="dashboard page">
+      <div className="page-heading"><div><span className="eyebrow">PROVIDER WORKSPACE</span><h1>My jobs</h1></div></div>
+      {profileError && <div className="notice-card"><b>Provider application</b><p>{profileError}</p><ProviderApplyLink /></div>}
+      {profile && (
+        <div className="profile-status">
+          <div><span>APPLICATION STATUS</span><strong className={`status status-${profile.verificationStatus}`}>{profile.verificationStatus}</strong></div>
+          {profile.rejectionReason && <p>Reason: {profile.rejectionReason}</p>}
+        </div>
+      )}
+      {error && <div className="alert error">{error}</div>}
+      {bookings.length ? <div className="booking-list">{bookings.map((b) => (
+        <article className="booking-row" key={b._id}>
+          <div className="booking-icon">{b.service?.name?.slice(0, 2).toUpperCase()}</div>
+          <div className="booking-main"><span>{b.trackingNumber}</span><h3>{b.service?.name}</h3><p>{b.customer?.name} · {b.serviceAddress}</p></div>
+          <div className="booking-meta"><strong>PKR {Number(b.amount).toLocaleString()}</strong><span className={`status status-${b.status.toLowerCase().replaceAll(" ", "-")}`}>{b.status}</span></div>
+          {nextStatus[b.status] && <button className="button button-small" onClick={() => updateStatus(b, nextStatus[b.status])}>{nextStatus[b.status]}</button>}
+        </article>
+      ))}</div> : <div className="empty-card">No incoming jobs.</div>}
+    </div>
+  );
+}
+
+function ProviderApplyLink() {
+  return <a className="text-link" href="/provider/apply">Submit or update application</a>;
+}
+
+export function ProviderApplyPage() {
+  const [form, setForm] = useState({ phone: "", bio: "", categories: "", serviceAreas: "" });
+  const [files, setFiles] = useState([]);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    setBusy(true); setError(""); setMessage("");
+    const data = new FormData();
+    data.append("phone", form.phone);
+    data.append("bio", form.bio);
+    data.append("categories", JSON.stringify(form.categories.split(",").map((v) => v.trim()).filter(Boolean)));
+    data.append("serviceAreas", JSON.stringify(form.serviceAreas.split(",").map((v) => v.trim()).filter(Boolean)));
+    [...files].forEach((file) => data.append("documents", file));
+    try {
+      await api.post("/providers/apply", data);
+      setMessage("Provider application submitted.");
+    } catch (err) {
+      setError(err.response?.data?.message || "Could not submit application");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="page form-page">
+      <div className="page-heading"><div><span className="eyebrow">PROVIDER APPLICATION</span><h1>Become a provider</h1></div></div>
+      {message && <div className="alert success">{message}</div>}
+      {error && <div className="alert error">{error}</div>}
+      <form className="wide-form" onSubmit={submit}>
+        <label>Phone number<input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} required /></label>
+        <label>Bio<textarea value={form.bio} onChange={(e) => setForm({ ...form, bio: e.target.value })} /></label>
+        <label>Categories (comma separated)<input value={form.categories} onChange={(e) => setForm({ ...form, categories: e.target.value })} placeholder="Plumbing, Electrical" required /></label>
+        <label>Service areas (comma separated)<input value={form.serviceAreas} onChange={(e) => setForm({ ...form, serviceAreas: e.target.value })} placeholder="Lahore, DHA" required /></label>
+        <label>Verification documents<input type="file" multiple accept=".jpg,.jpeg,.png,.webp,.pdf" onChange={(e) => setFiles(e.target.files)} required /></label>
+        <p className="form-note">JPG, PNG, WEBP or PDF. Maximum 5 files, 5 MB each.</p>
+        <button className="button" disabled={busy}>{busy ? "Uploading..." : "Submit application"}</button>
+      </form>
+    </div>
+  );
+}
