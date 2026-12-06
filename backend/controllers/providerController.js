@@ -1,10 +1,12 @@
 
 import ProviderProfile from "../models/ProviderProfile.js";
 import User from "../models/User.js";
-import cloudinary from "../config/cloudinary.js";
+import cloudinary, { assertCloudinaryConfigured } from "../config/cloudinary.js";
 
 // Upload documents to Cloudinary
 const uploadDocument = function (file) {
+    assertCloudinaryConfigured();
+
     return new Promise(function (resolve, reject) {
         const stream = cloudinary.uploader.upload_stream(
             {
