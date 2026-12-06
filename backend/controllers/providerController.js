@@ -5,6 +5,7 @@ import Service from "../models/Service.js";
 import User from "../models/User.js";
 import cloudinary, { assertCloudinaryConfigured } from "../config/cloudinary.js";
 import { getCustomerVisibleServiceFilter } from "../utils/serviceFilters.js";
+import { getEligibleProvidersForCategory } from "../utils/providerEligibility.js";
 
 export const getAvailableProvidersForService = async function (req, res) {
     try {
@@ -29,21 +30,7 @@ export const getAvailableProvidersForService = async function (req, res) {
             });
         }
 
-        const profiles = await ProviderProfile.find({
-            verificationStatus: "approved",
-            isAvailable: true,
-        }).populate({
-            path: "user",
-            match: { role: "provider", isActive: true },
-            select: "name",
-        });
-
-        const providers = profiles
-            .filter(function (profile) {
-                return profile.user && profile.categories.some(function (category) {
-                    return category.toLowerCase() === service.category.toLowerCase();
-                });
-            })
+        const providers = (await getEligibleProvidersForCategory(service.category))
             .map(function (profile) {
                 return {
                     _id: profile.user._id,

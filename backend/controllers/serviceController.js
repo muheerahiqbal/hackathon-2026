@@ -2,8 +2,9 @@
 import mongoose from "mongoose";
 import Service from "../models/Service.js";
 import { getCustomerVisibleServiceFilter } from "../utils/serviceFilters.js";
+import { getEligibleProvidersForCategory } from "../utils/providerEligibility.js";
 
-// Get all active services
+// Get all approved, active services
 export const getServices = async function (req, res) {
   try {
     const { category, search } = req.query;
@@ -121,6 +122,7 @@ export const createService = async function (req, res) {
       price: Number(price),
       priceType: priceType || "fixed",
       imageUrl: imageUrl || "",
+      isActive: true,
       isApproved: false,
       approvalStatus: "pending",
       createdBy: req.user._id,
@@ -206,6 +208,35 @@ export const updateService = async function (req, res) {
         success: false,
         message: "Invalid price type",
       });
+    }
+
+    const approving =
+      updates.approvalStatus === "approved" ||
+      (updates.approvalStatus === undefined && updates.isApproved === true);
+    if (approving) {
+      const currentService = await Service.findById(req.params.id).select("category");
+      if (!currentService) {
+        return res.status(404).json({
+          success: false,
+          message: "Service not found",
+        });
+      }
+
+      const category = updates.category || currentService.category;
+      if (typeof category !== "string" || !category.trim()) {
+        return res.status(400).json({
+          success: false,
+          message: "A valid category is required for approval",
+        });
+      }
+
+      const eligibleProviders = await getEligibleProvidersForCategory(category);
+      if (!eligibleProviders.length) {
+        return res.status(409).json({
+          success: false,
+          message: "Cannot approve this service until an approved, available provider offers its category",
+        });
+      }
     }
 
     const service = await Service.findByIdAndUpdate(

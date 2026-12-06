@@ -9,11 +9,42 @@ export default function ServicesPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    let active = true;
+    let fetching = false;
+
+    async function loadServices() {
+      if (fetching) return;
+      fetching = true;
+      try {
+        const { data } = await api.get("/services", {
+          params: {
+            search: params.get("search") || undefined,
+            category: params.get("category") || undefined,
+          },
+        });
+        if (active) {
+          setServices(data.services || []);
+          setError("");
+        }
+      } catch (err) {
+        if (active) setError(err.response?.data?.message || "Could not load services");
+      } finally {
+        fetching = false;
+        if (active) setLoading(false);
+      }
+    }
+
     setLoading(true);
-    api.get("/services", { params: { search: params.get("search") || undefined, category: params.get("category") || undefined } })
-      .then(({ data }) => setServices(data.services || []))
-      .catch((err) => setError(err.response?.data?.message || "Could not load services"))
-      .finally(() => setLoading(false));
+    setError("");
+    loadServices();
+    const intervalId = window.setInterval(loadServices, 5000);
+    window.addEventListener("focus", loadServices);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", loadServices);
+    };
   }, [params]);
 
   return (
