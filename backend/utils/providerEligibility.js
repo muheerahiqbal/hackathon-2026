@@ -46,6 +46,29 @@ export const providerOffersService = function (categories, service) {
   });
 };
 
+export const providerSupportsArea = function (serviceAreas, serviceArea) {
+  if (!Array.isArray(serviceAreas)) {
+    return false;
+  }
+
+  const requestedArea = normalize(serviceArea);
+
+  if (!requestedArea.length) {
+    return false;
+  }
+
+  return serviceAreas.some(function (area) {
+    const normalizedArea = normalize(area);
+
+    return (
+      normalizedArea.length === requestedArea.length &&
+      normalizedArea.every(function (word, index) {
+        return word === requestedArea[index];
+      })
+    );
+  });
+};
+
 export const providerServesAddress = function (serviceAreas, serviceAddress) {
   if (!Array.isArray(serviceAreas)) {
     return false;

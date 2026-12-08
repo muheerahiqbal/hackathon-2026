@@ -7,6 +7,22 @@ import ReviewList from "../components/ReviewList";
 
 const objectIdPattern = /^[a-f\d]{24}$/i;
 
+const collectServiceAreas = function (providers) {
+  const areas = new Map();
+
+  providers.forEach((provider) => {
+    if (!Array.isArray(provider.serviceAreas)) return;
+    provider.serviceAreas.forEach((area) => {
+      if (typeof area !== "string" || !area.trim()) return;
+      const trimmedArea = area.trim();
+      const normalizedArea = trimmedArea.toLowerCase();
+      if (!areas.has(normalizedArea)) areas.set(normalizedArea, trimmedArea);
+    });
+  });
+
+  return [...areas.values()];
+};
+
 export default function ServiceDetailPage() {
   const { id } = useParams();
   const [serviceResult, setServiceResult] = useState({
@@ -17,9 +33,23 @@ export default function ServiceDetailPage() {
   });
   const [providerResult, setProviderResult] = useState({
     serviceId: "",
-    serviceAddress: "",
+    serviceArea: "",
     providers: [],
     error: "",
+  });
+  const [serviceAreaResult, setServiceAreaResult] = useState({
+    serviceId: "",
+    areas: [],
+    error: "",
+  });
+  const [serviceAreaSelection, setServiceAreaSelection] = useState({
+    serviceId: "",
+    area: "",
+  });
+  const [providerSelection, setProviderSelection] = useState({
+    serviceId: "",
+    serviceArea: "",
+    providerId: "",
   });
   const [providerReviewResult, setProviderReviewResult] = useState({
     providerId: "",
@@ -27,7 +57,7 @@ export default function ServiceDetailPage() {
     loading: false,
     error: "",
   });
-  const [form, setForm] = useState({ providerId: "", serviceAddress: "", scheduledAt: "", description: "" });
+  const [form, setForm] = useState({ serviceAddress: "", scheduledAt: "", description: "" });
   const [bookingError, setBookingError] = useState("");
   const [busy, setBusy] = useState(false);
   const { user } = useAuth();
@@ -40,20 +70,41 @@ export default function ServiceDetailPage() {
   const loading = currentServiceResult.loading;
   const error = currentServiceResult.error;
   const serviceAddress = form.serviceAddress.trim();
+  const selectedServiceArea =
+    serviceAreaSelection.serviceId === service?._id
+      ? serviceAreaSelection.area
+      : "";
+  const selectedProviderId =
+    providerSelection.serviceId === service?._id &&
+    providerSelection.serviceArea === selectedServiceArea
+      ? providerSelection.providerId
+      : "";
+  const serviceAreaResultMatchesRequest =
+    serviceAreaResult.serviceId === service?._id;
+  const serviceAreas = serviceAreaResultMatchesRequest
+    ? serviceAreaResult.areas
+    : [];
+  const serviceAreasError = serviceAreaResultMatchesRequest
+    ? serviceAreaResult.error
+    : "";
+  const serviceAreasLoading =
+    user?.role === "customer" &&
+    Boolean(service?._id) &&
+    !serviceAreaResultMatchesRequest;
   const providerResultMatchesRequest =
     providerResult.serviceId === service?._id &&
-    providerResult.serviceAddress === serviceAddress;
+    providerResult.serviceArea === selectedServiceArea;
   const providers = providerResultMatchesRequest ? providerResult.providers : [];
   const providersError = providerResultMatchesRequest ? providerResult.error : "";
   const providersLoading =
     user?.role === "customer" &&
     Boolean(service?._id) &&
-    Boolean(serviceAddress) &&
+    Boolean(selectedServiceArea) &&
     !providerResultMatchesRequest;
   const currentProviderReviews =
-    providerReviewResult.providerId === form.providerId
+    providerReviewResult.providerId === selectedProviderId
       ? providerReviewResult
-      : { data: null, loading: Boolean(form.providerId), error: "" };
+      : { data: null, loading: Boolean(selectedProviderId), error: "" };
 
   useEffect(() => {
     let active = true;
@@ -107,31 +158,68 @@ export default function ServiceDetailPage() {
   }, [id]);
 
   useEffect(() => {
-    if (!service?._id || user?.role !== "customer" || !serviceAddress) {
+    if (!service?._id || user?.role !== "customer") {
+      return;
+    }
+
+    let active = true;
+    api.get("/providers/available", {
+      params: { serviceId: service._id },
+    })
+      .then(({ data }) => {
+        if (active) {
+          const eligibleProviders = Array.isArray(data.providers)
+            ? data.providers
+            : [];
+          setServiceAreaResult({
+            serviceId: service._id,
+            areas: collectServiceAreas(eligibleProviders),
+            error: "",
+          });
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setServiceAreaResult({
+            serviceId: service._id,
+            areas: [],
+            error:
+              err.response?.data?.message ||
+              "Could not load supported provider areas",
+          });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [service?._id, user?.role]);
+
+  useEffect(() => {
+    if (!service?._id || user?.role !== "customer" || !selectedServiceArea) {
       return;
     }
 
     let active = true;
     const timer = setTimeout(() => {
       api.get("/providers/available", {
-        params: { serviceId: service._id, serviceAddress },
+        params: { serviceId: service._id, serviceArea: selectedServiceArea },
       })
         .then(({ data }) => {
           if (active) {
             setProviderResult({
               serviceId: service._id,
-              serviceAddress,
-              providers: data.providers || [],
+              serviceArea: selectedServiceArea,
+              providers: Array.isArray(data.providers) ? data.providers : [],
               error: "",
             });
-            setForm((current) => ({ ...current, providerId: "" }));
           }
         })
         .catch((err) => {
           if (active) {
             setProviderResult({
               serviceId: service._id,
-              serviceAddress,
+              serviceArea: selectedServiceArea,
               providers: [],
               error: err.response?.data?.message || "Could not load eligible providers",
             });
@@ -143,17 +231,17 @@ export default function ServiceDetailPage() {
       active = false;
       clearTimeout(timer);
     };
-  }, [service?._id, user?.role, serviceAddress]);
+  }, [service?._id, user?.role, selectedServiceArea]);
 
   useEffect(() => {
-    if (!form.providerId || user?.role !== "customer") return undefined;
+    if (!selectedProviderId || user?.role !== "customer") return undefined;
     let active = true;
 
-    api.get(`/reviews/provider/${form.providerId}`)
+    api.get(`/reviews/provider/${selectedProviderId}`)
       .then(({ data }) => {
         if (active) {
           setProviderReviewResult({
-            providerId: form.providerId,
+            providerId: selectedProviderId,
             data,
             loading: false,
             error: "",
@@ -163,7 +251,7 @@ export default function ServiceDetailPage() {
       .catch((requestError) => {
         if (active) {
           setProviderReviewResult({
-            providerId: form.providerId,
+            providerId: selectedProviderId,
             data: null,
             loading: false,
             error:
@@ -176,7 +264,7 @@ export default function ServiceDetailPage() {
     return () => {
       active = false;
     };
-  }, [form.providerId, user?.role]);
+  }, [selectedProviderId, user?.role]);
 
   async function createBooking(e) {
     e.preventDefault();
@@ -186,7 +274,8 @@ export default function ServiceDetailPage() {
     }
 
     const serviceId = service?._id;
-    const providerId = form.providerId.trim();
+    const providerId = selectedProviderId.trim();
+    const serviceArea = selectedServiceArea.trim();
     const scheduledDate = new Date(form.scheduledAt);
 
     if (!objectIdPattern.test(serviceId || "")) {
@@ -196,6 +285,11 @@ export default function ServiceDetailPage() {
 
     if (!objectIdPattern.test(providerId)) {
       setBookingError("Enter the provider account's 24-character MongoDB User ID.");
+      return;
+    }
+
+    if (!serviceArea) {
+      setBookingError("Select a supported provider operating area.");
       return;
     }
 
@@ -211,6 +305,7 @@ export default function ServiceDetailPage() {
         serviceId,
         providerId,
         serviceAddress: form.serviceAddress.trim(),
+        serviceArea,
         scheduledAt: scheduledDate.toISOString(),
         description: form.description.trim(),
       });
@@ -242,6 +337,7 @@ export default function ServiceDetailPage() {
         <span className="eyebrow">REQUEST A BOOKING</span>
         <h2>Choose your details</h2>
         {bookingError && <div className="alert error">{bookingError}</div>}
+        {serviceAreasError && <div className="alert error">{serviceAreasError}</div>}
         {providersError && <div className="alert error">{providersError}</div>}
         {!user && (
           <p className="form-note">
@@ -253,6 +349,32 @@ export default function ServiceDetailPage() {
         )}
         {user?.role === "customer" && (
           <form onSubmit={createBooking}>
+            <label>Supported provider operating area
+              <select
+                value={selectedServiceArea}
+                onChange={(e) => {
+                  setServiceAreaSelection({
+                    serviceId: service._id,
+                    area: e.target.value,
+                  });
+                }}
+                required
+                disabled={serviceAreasLoading || serviceAreas.length === 0}
+              >
+                <option value="">
+                  {serviceAreasLoading
+                    ? "Loading supported areas..."
+                    : serviceAreas.length
+                      ? "Choose a supported area"
+                      : "No approved providers have saved areas"}
+                </option>
+                {serviceAreas.map((area) => (
+                  <option value={area} key={area}>
+                    {area}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label>Service address (include neighbourhood and city)
               <textarea
                 value={form.serviceAddress}
@@ -260,26 +382,31 @@ export default function ServiceDetailPage() {
                 onChange={(e) => setForm({
                   ...form,
                   serviceAddress: e.target.value,
-                  providerId: "",
                 })}
                 required
               />
             </label>
-            <label>Approved provider for this address
+            <label>Approved provider for this area
               <select
-                value={form.providerId}
-                onChange={(e) => setForm({ ...form, providerId: e.target.value })}
+                value={selectedProviderId}
+                onChange={(e) => setProviderSelection({
+                  serviceId: service._id,
+                  serviceArea: selectedServiceArea,
+                  providerId: e.target.value,
+                })}
                 required
-                disabled={!serviceAddress || providersLoading || providers.length === 0}
+                disabled={!serviceAddress || !selectedServiceArea || providersLoading || providers.length === 0}
               >
                 <option value="">
                   {!serviceAddress
-                    ? "Enter your address to find providers"
+                    ? "Enter your complete service address"
+                    : !selectedServiceArea
+                      ? "Choose a supported provider area"
                     : providersLoading
                       ? "Finding providers for this area..."
                       : providers.length
                         ? "Choose an approved provider"
-                        : "No approved providers serve this address"}
+                        : "No approved providers serve this area"}
                 </option>
                 {providers.map((provider) => (
                   <option value={provider._id} key={provider._id}>
@@ -288,11 +415,11 @@ export default function ServiceDetailPage() {
                 ))}
               </select>
             </label>
-            {form.providerId && (
+            {selectedProviderId && (
               <div className="selected-provider-reviews">
                 <Link
                   className="text-link"
-                  to={`/providers/${form.providerId}`}
+                  to={`/providers/${selectedProviderId}`}
                   target="_blank"
                   rel="noreferrer"
                 >
@@ -314,7 +441,7 @@ export default function ServiceDetailPage() {
             <label>Job details
               <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
             </label>
-            <button className="button full" disabled={busy || providersLoading || providers.length === 0}>
+            <button className="button full" disabled={busy || !serviceAddress || !selectedServiceArea || providersLoading || providers.length === 0}>
               {busy ? "Submitting..." : "Request booking"}
             </button>
           </form>

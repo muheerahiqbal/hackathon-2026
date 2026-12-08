@@ -13,12 +13,17 @@ import {
 } from "../utils/emailTemplates.js";
 import {
     providerOffersService,
+    providerSupportsArea,
     providerServesAddress,
 } from "../utils/providerEligibility.js";
 
 export const getAvailableProvidersForService = async function (req, res) {
     try {
-        const { serviceId, serviceAddress } = req.query;
+        const { serviceId, serviceAddress, serviceArea } = req.query;
+        const requestedArea =
+            typeof serviceArea === "string" ? serviceArea.trim() : "";
+        const requestedAddress =
+            typeof serviceAddress === "string" ? serviceAddress.trim() : "";
 
         if (!mongoose.Types.ObjectId.isValid(serviceId)) {
             return res.status(400).json({
@@ -53,17 +58,30 @@ export const getAvailableProvidersForService = async function (req, res) {
                 return (
                     profile.user &&
                     providerOffersService(profile.categories, service) &&
-                    (!serviceAddress ||
-                        providerServesAddress(
-                            profile.serviceAreas,
-                            serviceAddress
-                        ))
+                    ((!requestedArea && !requestedAddress) ||
+                        (requestedArea
+                            ? providerSupportsArea(
+                                profile.serviceAreas,
+                                requestedArea
+                            )
+                            : providerServesAddress(
+                                profile.serviceAreas,
+                                requestedAddress
+                            )))
                 );
             })
             .map(function (profile) {
                 return {
                     _id: profile.user._id,
                     name: profile.user.name,
+                    serviceAreas: Array.isArray(profile.serviceAreas)
+                        ? profile.serviceAreas
+                            .filter(
+                                (area) =>
+                                    typeof area === "string" && area.trim()
+                            )
+                            .map((area) => area.trim())
+                        : [],
                 };
             });
 
@@ -241,6 +259,7 @@ export const getProviderApplications = async function (req, res) {
     try {
         const profiles = await ProviderProfile.find()
             .populate("user", "name email")
+            .populate("reviewHistory.reviewedBy", "name")
             .sort({ createdAt: -1 });
 
         return res.status(200).json({
@@ -260,6 +279,8 @@ export const getProviderApplications = async function (req, res) {
 export const reviewProviderApplication = async function (req, res) {
     try {
         const { decision, rejectionReason } = req.body;
+        const normalizedReason =
+            typeof rejectionReason === "string" ? rejectionReason.trim() : "";
 
         if (!["approved", "rejected"].includes(decision)) {
             return res.status(400).json({
@@ -268,7 +289,7 @@ export const reviewProviderApplication = async function (req, res) {
             });
         }
 
-        if (decision === "rejected" && !rejectionReason) {
+        if (decision === "rejected" && !normalizedReason) {
             return res.status(400).json({
                 success: false,
                 message: "Please provide a rejection reason",
@@ -285,14 +306,47 @@ export const reviewProviderApplication = async function (req, res) {
         }
 
         const previousStatus = profile.verificationStatus;
+        profile.reviewHistory = profile.reviewHistory || [];
+        if (previousStatus === "rejected" && decision === "approved") {
+            const previousReason =
+                typeof profile.rejectionReason === "string"
+                    ? profile.rejectionReason.trim()
+                    : "";
+            const latestReview = profile.reviewHistory[profile.reviewHistory.length - 1];
+            if (
+                latestReview?.decision !== "rejected" ||
+                latestReview.rejectionReason !== previousReason
+            ) {
+                profile.reviewHistory.push({
+                    decision: "rejected",
+                    rejectionReason: previousReason,
+                    reviewedBy: null,
+                    reviewedAt: null,
+                });
+            }
+        }
+
         profile.verificationStatus = decision;
-        profile.rejectionReason =
-            decision === "rejected" ? rejectionReason : "";
+        if (decision === "rejected") {
+            profile.rejectionReason = normalizedReason;
+        } else if (previousStatus === "rejected") {
+            profile.rejectionReason = "";
+        }
+
+        if (previousStatus !== decision) {
+            profile.reviewHistory.push({
+                decision,
+                rejectionReason: decision === "rejected" ? normalizedReason : "",
+                reviewedBy: req.user._id,
+                reviewedAt: new Date(),
+            });
+        }
 
         await profile.save();
 
         const updatedProfile = await ProviderProfile.findById(profile._id)
-            .populate("user", "name email");
+            .populate("user", "name email")
+            .populate("reviewHistory.reviewedBy", "name");
 
         if (previousStatus !== decision) {
             try {
@@ -305,7 +359,7 @@ export const reviewProviderApplication = async function (req, res) {
                     message:
                         decision === "approved"
                             ? "Your provider application has been approved"
-                            : `Your provider application was not approved: ${rejectionReason}`,
+                            : `Your provider application was not approved: ${normalizedReason}`,
                     type: "verification",
                 });
             } catch (notificationError) {
@@ -324,7 +378,7 @@ export const reviewProviderApplication = async function (req, res) {
                 html: providerApplicationDecisionEmail(
                     updatedProfile.user.name,
                     decision,
-                    rejectionReason
+                    normalizedReason
                 ),
             });
         }

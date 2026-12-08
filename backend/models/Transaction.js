@@ -11,7 +11,10 @@ const transactionSchema = new mongoose.Schema(
     booking: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Booking",
-      required: true,
+      default: null,
+      required: function () {
+        return this.type !== "topup";
+      },
     },
     type: {
       type: String,

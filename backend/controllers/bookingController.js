@@ -12,6 +12,7 @@ import {
 } from "../utils/createNotification.js";
 import {
   providerOffersService,
+  providerSupportsArea,
   providerServesAddress,
 } from "../utils/providerEligibility.js";
 import { sendEmail } from "../utils/sendEmail.js";
@@ -27,6 +28,7 @@ export const createBooking = async function (req, res) {
       serviceId,
       providerId,
       serviceAddress,
+      serviceArea,
       scheduledAt,
       description,
     } = req.body;
@@ -102,7 +104,13 @@ export const createBooking = async function (req, res) {
       });
     }
 
-    if (!providerServesAddress(providerProfile.serviceAreas, serviceAddress)) {
+    const hasSelectedArea =
+      typeof serviceArea === "string" && serviceArea.trim();
+    const servesRequestedArea = hasSelectedArea
+      ? providerSupportsArea(providerProfile.serviceAreas, serviceArea.trim())
+      : providerServesAddress(providerProfile.serviceAreas, serviceAddress);
+
+    if (!servesRequestedArea) {
       return res.status(400).json({
         success: false,
         message: "This provider does not serve the requested service area",

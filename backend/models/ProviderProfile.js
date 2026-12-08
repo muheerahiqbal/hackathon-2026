@@ -1,6 +1,28 @@
 
 import mongoose from "mongoose";
 
+const applicationReviewSchema = new mongoose.Schema({
+  decision: {
+    type: String,
+    enum: ["approved", "rejected"],
+    required: true,
+  },
+  rejectionReason: {
+    type: String,
+    default: "",
+    trim: true,
+  },
+  reviewedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "User",
+    default: null,
+  },
+  reviewedAt: {
+    type: Date,
+    default: Date.now,
+  },
+});
+
 const providerProfileSchema = new mongoose.Schema(
   {
     user: {
@@ -40,6 +62,10 @@ const providerProfileSchema = new mongoose.Schema(
     rejectionReason: {
       type: String,
       default: "",
+    },
+    reviewHistory: {
+      type: [applicationReviewSchema],
+      default: [],
     },
     isAvailable: {
       type: Boolean,

@@ -14,6 +14,7 @@ import notificationRoutes from "./routes/notificationRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import reviewRoutes from "./routes/reviewRoutes.js";
 import feedbackRoutes from "./routes/feedbackRoutes.js";
+import { getDemoAccess } from "./controllers/demoAccessController.js";
 
 const app = express();
 
@@ -38,6 +39,7 @@ app.get("/", function (req, res) {
 });
 
 // API routes
+app.get("/api/demo-access", getDemoAccess);
 app.use("/api/auth", authRoutes);
 app.use("/api/items", itemRoutes);
 app.use("/api/bookings", bookingRoutes);

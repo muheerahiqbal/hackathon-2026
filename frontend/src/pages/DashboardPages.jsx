@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, CircleDollarSign, Clock3, Star, X } from "lucide-react";
 import api from "../services/api";
+import Toast from "../components/Toast";
 
 export function CustomerDashboard() {
   const [bookings, setBookings] = useState([]);
@@ -125,6 +126,7 @@ function BookingList({
   const [comment, setComment] = useState("");
   const [reviewError, setReviewError] = useState("");
   const [reviewSuccess, setReviewSuccess] = useState("");
+  const [toast, setToast] = useState("");
   async function cancel(id) {
     setBusy(id);
     try {
@@ -132,7 +134,7 @@ function BookingList({
       onRefresh?.();
       window.location.reload();
     } catch (err) {
-      alert(err.response?.data?.message || "Could not cancel booking");
+      setToast(err.response?.data?.message || "Could not cancel booking");
     } finally {
       setBusy("");
     }
@@ -174,6 +176,7 @@ function BookingList({
   }
   return (
     <>
+      <Toast message={toast} onClose={() => setToast("")} />
       {reviewSuccess && <div className="alert success" role="status">{reviewSuccess}</div>}
       {!bookings.length ? <div className="empty-card">No bookings yet.</div> : (
         <div className="booking-list">{bookings.map((b) => {
@@ -275,6 +278,10 @@ export function WalletPage() {
   const [transactions, setTransactions] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [error, setError] = useState("");
+  const [demoAmount, setDemoAmount] = useState("");
+  const [demoFunding, setDemoFunding] = useState(false);
+  const [demoMessage, setDemoMessage] = useState("");
+  const demoRequestRef = useRef(null);
   useEffect(() => {
     Promise.all([api.get("/wallet"), api.get("/wallet/transactions"), api.get("/bookings")])
       .then(([w, t, b]) => { setWallet(w.data.wallet); setTransactions(t.data.transactions || []); setBookings(b.data.bookings || []); })
@@ -286,15 +293,71 @@ export function WalletPage() {
       window.location.reload();
     } catch (err) { setError(err.response?.data?.message || "Payment failed"); }
   }
+  async function addDemoCredits(event) {
+    event.preventDefault();
+    const amount = Number(demoAmount);
+    if (!demoAmount) return;
+
+    if (!demoRequestRef.current || demoRequestRef.current.amount !== amount) {
+      demoRequestRef.current = { amount, key: globalThis.crypto.randomUUID() };
+    }
+
+    const { key } = demoRequestRef.current;
+    setDemoFunding(true);
+    setError("");
+    setDemoMessage("");
+    try {
+      const { data } = await api.post(
+        "/wallet/demo/fund",
+        { amount },
+        { headers: { "Idempotency-Key": key } }
+      );
+      setWallet(data.wallet);
+      setTransactions((current) => [
+        data.transaction,
+        ...current.filter((transaction) => transaction._id !== data.transaction._id),
+      ]);
+      setDemoMessage(data.message);
+      if (demoRequestRef.current?.key === key) demoRequestRef.current = null;
+    } catch (err) {
+      setError(err.response?.data?.message || "Could not add demo wallet credits");
+    } finally {
+      setDemoFunding(false);
+    }
+  }
   const payable = bookings.filter((b) => b.status !== "Completed" && b.status !== "Cancelled" && b.paymentStatus !== "Paid");
   return (
     <div className="dashboard page"><div className="page-heading"><div><span className="eyebrow">SIMULATED WALLET</span><h1>Wallet</h1></div></div>
       {error && <div className="alert error">{error}</div>}
+      {demoMessage && <div className="alert success">{demoMessage}</div>}
       <div className="wallet-hero"><span>AVAILABLE BALANCE</span><strong>PKR {Number(wallet?.balance || 0).toLocaleString()}</strong><small>Funds are managed by the existing backend.</small></div>
+      {import.meta.env.DEV && <section>
+        <SectionTitle title="Demo wallet credits" />
+        <p>Local demo credits only. These credits are not real money.</p>
+        <form onSubmit={addDemoCredits}>
+          <fieldset className="role-options" aria-label="Choose a demo credit amount">
+            {[1000, 3000, 5000].map((amount) => (
+              <label key={amount}>
+                <input
+                  type="radio"
+                  name="demoAmount"
+                  value={amount}
+                  checked={demoAmount === String(amount)}
+                  onChange={(event) => setDemoAmount(event.target.value)}
+                />
+                PKR {amount.toLocaleString()}
+              </label>
+            ))}
+          </fieldset>
+          <button className="button" type="submit" disabled={!demoAmount || demoFunding}>
+            {demoFunding ? "Adding demo credits..." : "Add demo credits"}
+          </button>
+        </form>
+      </section>}
       <SectionTitle title="Pay a booking" />
       {payable.length ? payable.map((b) => <div className="transaction-row" key={b._id}><div><b>{b.trackingNumber}</b><small>{b.service?.name}</small></div><strong>PKR {Number(b.amount).toLocaleString()}</strong><button className="button button-small" onClick={() => pay(b._id)}>Pay</button></div>) : <div className="empty-card">No eligible unpaid bookings.</div>}
-      <SectionTitle title="Payment history" />
-      {transactions.length ? transactions.map((t) => <div className="transaction-row" key={t._id}><div><b>{t.receiptNumber}</b><small>{t.description}</small></div><strong>PKR {Number(t.amount).toLocaleString()}</strong><span className="status">{t.status}</span></div>) : <div className="empty-card">No transactions yet.</div>}
+      <SectionTitle title="Transaction history" />
+      {transactions.length ? transactions.map((t) => <div className="transaction-row" key={t._id}><div><b>{t.receiptNumber || (t.type === "topup" ? "DEMO WALLET CREDIT" : "Wallet transaction")}</b><small>{t.description}</small></div><strong>PKR {Number(t.amount).toLocaleString()}</strong><span className="status">{t.status}</span></div>) : <div className="empty-card">No transactions yet.</div>}
     </div>
   );
 }

@@ -116,6 +116,7 @@ test("signup, provider decisions, and booking lifecycle send only local test ema
   const serviceId = new mongoose.Types.ObjectId().toString();
   const profileId = new mongoose.Types.ObjectId().toString();
   const bookingId = new mongoose.Types.ObjectId().toString();
+  const adminId = new mongoose.Types.ObjectId().toString();
   const customerEmail = "customer@local.test";
   const providerEmail = "provider@local.test";
   let createdUser;
@@ -136,6 +137,7 @@ test("signup, provider decisions, and booking lifecycle send only local test ema
     isAvailable: true,
     categories: ["Cleaning"],
     serviceAreas: ["Lahore"],
+    reviewHistory: [],
     save: async function () {},
   };
 
@@ -289,18 +291,26 @@ test("signup, provider decisions, and booking lifecycle send only local test ema
       if (profileLookupCount % 2 === 1) {
         return Promise.resolve(profile);
       }
-      return {
-        populate: async function () {
-          return {
+      const query = {
+        populate: function () {
+          return query;
+        },
+        then: function (resolve, reject) {
+          return Promise.resolve({
             ...profile,
             user: {
               _id: providerId,
               name: "Test Provider",
               email: providerEmail,
             },
-          };
+            reviewHistory: profile.reviewHistory.map((entry) => ({
+              ...entry,
+              reviewedBy: { _id: adminId, name: "Test Admin" },
+            })),
+          }).then(resolve, reject);
         },
       };
+      return query;
     };
     User.find = function () {
       return { select: async function () { return []; } };
@@ -327,32 +337,92 @@ test("signup, provider decisions, and booking lifecycle send only local test ema
     assert.ok(messageHas(smtp.messages[3], providerEmail));
     assert.ok(messageHas(smtp.messages[3], "Provider application received"));
 
+    const whitespaceRejection = response();
+    await providerController.reviewProviderApplication(
+      {
+        user: { _id: adminId },
+        params: { id: profileId },
+        body: { decision: "rejected", rejectionReason: "  \t " },
+      },
+      whitespaceRejection
+    );
+    assert.equal(whitespaceRejection.statusCode, 400);
+    assert.equal(profile.reviewHistory.length, 0);
+    assert.equal(smtp.messages.length, 4);
+
     const rejection = response();
     await providerController.reviewProviderApplication(
       {
+        user: { _id: adminId },
         params: { id: profileId },
         body: {
           decision: "rejected",
-          rejectionReason: "Please add <valid> documents",
+          rejectionReason: "  Please add <valid> documents  ",
         },
       },
       rejection
     );
     assert.equal(rejection.statusCode, 200);
+    assert.equal(profile.rejectionReason, "Please add <valid> documents");
+    assert.equal(profile.reviewHistory.length, 1);
+    assert.equal(profile.reviewHistory[0].decision, "rejected");
+    assert.equal(
+      profile.reviewHistory[0].rejectionReason,
+      "Please add <valid> documents"
+    );
     await smtp.waitForCount(5);
     assert.ok(messageHas(smtp.messages[4], "Please add &lt;valid&gt; documents"));
 
     const approval = response();
     await providerController.reviewProviderApplication(
       {
+        user: { _id: adminId },
         params: { id: profileId },
         body: { decision: "approved" },
       },
       approval
     );
     assert.equal(approval.statusCode, 200);
+    assert.equal(profile.rejectionReason, "");
+    assert.equal(profile.reviewHistory.length, 2);
+    assert.equal(profile.reviewHistory[0].rejectionReason, "Please add <valid> documents");
+    assert.equal(profile.reviewHistory[1].decision, "approved");
     await smtp.waitForCount(6);
     assert.ok(messageHas(smtp.messages[5], "Your provider application is approved"));
+
+    const repeatedApproval = response();
+    await providerController.reviewProviderApplication(
+      {
+        user: { _id: adminId },
+        params: { id: profileId },
+        body: { decision: "approved" },
+      },
+      repeatedApproval
+    );
+    assert.equal(repeatedApproval.statusCode, 200);
+    assert.equal(profile.reviewHistory.length, 2);
+    assert.equal(smtp.messages.length, 6);
+
+    profile.verificationStatus = "rejected";
+    profile.rejectionReason = "Legacy rejection reason";
+    profile.reviewHistory = [];
+    const legacyApproval = response();
+    await providerController.reviewProviderApplication(
+      {
+        user: { _id: adminId },
+        params: { id: profileId },
+        body: { decision: "approved" },
+      },
+      legacyApproval
+    );
+    assert.equal(legacyApproval.statusCode, 200);
+    assert.equal(profile.reviewHistory.length, 2);
+    assert.equal(profile.reviewHistory[0].decision, "rejected");
+    assert.equal(profile.reviewHistory[0].rejectionReason, "Legacy rejection reason");
+    assert.equal(profile.reviewHistory[0].reviewedBy, null);
+    assert.equal(profile.reviewHistory[0].reviewedAt, null);
+    assert.equal(profile.reviewHistory[1].decision, "approved");
+    await smtp.waitForCount(7);
 
     Service.findOne = async function () {
       return service;
@@ -424,9 +494,9 @@ test("signup, provider decisions, and booking lifecycle send only local test ema
       bookingResponse
     );
     assert.equal(bookingResponse.statusCode, 201);
-    await smtp.waitForCount(8);
-    assert.ok(messageHas(smtp.messages[6], customerEmail));
-    assert.ok(messageHas(smtp.messages[7], providerEmail));
+    await smtp.waitForCount(9);
+    assert.ok(messageHas(smtp.messages[7], customerEmail));
+    assert.ok(messageHas(smtp.messages[8], providerEmail));
 
     const statusResponse = response();
     await bookingController.updateBookingStatus(
@@ -438,10 +508,10 @@ test("signup, provider decisions, and booking lifecycle send only local test ema
       statusResponse
     );
     assert.equal(statusResponse.statusCode, 200);
-    await smtp.waitForCount(9);
-    assert.ok(messageHas(smtp.messages[8], customerEmail));
-    assert.ok(messageHas(smtp.messages[8], "Accepted"));
-    assert.equal(smtp.messages.length, 9);
+    await smtp.waitForCount(10);
+    assert.ok(messageHas(smtp.messages[9], customerEmail));
+    assert.ok(messageHas(smtp.messages[9], "Accepted"));
+    assert.equal(smtp.messages.length, 10);
   } finally {
     User.findOne = originalUserFindOne;
     User.create = originalUserCreate;

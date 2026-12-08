@@ -11,6 +11,7 @@ import { createBooking } from "../controllers/bookingController.js";
 import { getAvailableProvidersForService } from "../controllers/providerController.js";
 import {
   providerOffersService,
+  providerSupportsArea,
   providerServesAddress,
 } from "../utils/providerEligibility.js";
 import { getCustomerVisibleServiceFilter } from "../utils/serviceFilters.js";
@@ -57,6 +58,12 @@ test("service area matching uses whole phrases in either address direction", fun
     false
   );
   assert.equal(providerServesAddress(["Lahore"], ""), false);
+});
+
+test("selected service area must match a saved area exactly after normalization", function () {
+  assert.equal(providerSupportsArea(["DHA Phase 5"], "  dha phase 5 "), true);
+  assert.equal(providerSupportsArea(["DHA Phase 5"], "DHA"), false);
+  assert.equal(providerSupportsArea(["DHA Phase 5"], "Karachi"), false);
 });
 
 test("customer service filter excludes pending status even when a legacy flag is true", function () {
@@ -228,13 +235,51 @@ test("available-provider API returns only approved, active category and area mat
 
     assert.equal(res.statusCode, 200);
     assert.deepEqual(res.body.providers, [
-      { _id: eligibleUserId, name: "Eligible Provider" },
+      {
+        _id: eligibleUserId,
+        name: "Eligible Provider",
+        serviceAreas: ["DHA Phase 5", "Lahore"],
+      },
     ]);
     assert.notEqual(res.body.providers[0]._id, eligibleProfileId);
     assert.equal(serviceFilter.isActive, true);
     assert.equal(profileFilter.verificationStatus, "approved");
     assert.equal(profileFilter.isAvailable, true);
     assert.deepEqual(userMatch, { role: "provider", isActive: true });
+
+    const areaOptionsResponse = response();
+    await getAvailableProvidersForService(
+      { query: { serviceId } },
+      areaOptionsResponse
+    );
+    assert.equal(areaOptionsResponse.statusCode, 200);
+    assert.deepEqual(
+      areaOptionsResponse.body.providers.map((provider) => provider.name),
+      ["Eligible Provider", "Wrong Area"]
+    );
+    assert.deepEqual(
+      areaOptionsResponse.body.providers[1].serviceAreas,
+      ["Karachi"]
+    );
+
+    const selectedAreaResponse = response();
+    await getAvailableProvidersForService(
+      { query: { serviceId, serviceArea: "DHA Phase 5" } },
+      selectedAreaResponse
+    );
+    assert.equal(selectedAreaResponse.statusCode, 200);
+    assert.deepEqual(
+      selectedAreaResponse.body.providers.map((provider) => provider._id),
+      [eligibleUserId]
+    );
+
+    const partialAreaResponse = response();
+    await getAvailableProvidersForService(
+      { query: { serviceId, serviceArea: "DHA" } },
+      partialAreaResponse
+    );
+    assert.equal(partialAreaResponse.statusCode, 200);
+    assert.deepEqual(partialAreaResponse.body.providers, []);
   } finally {
     Service.findOne = originalServiceFindOne;
     ProviderProfile.find = originalProfileFind;
@@ -378,6 +423,64 @@ test("customer can book with the user ID returned by eligible-provider API", asy
       "This provider does not serve the requested service area"
     );
     assert.equal(bookingCreateCount, 1);
+
+    profile.serviceAreas = ["Lahore"];
+    const selectedAreaResponse = response();
+    const fullServiceAddress = "Apartment 22, Street 8";
+    await createBooking(
+      {
+        user: { _id: customerId, role: "customer" },
+        body: {
+          serviceId,
+          providerId: providerUserId,
+          serviceAddress: fullServiceAddress,
+          serviceArea: "Lahore",
+          scheduledAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+          description: "Clean the tank",
+        },
+      },
+      selectedAreaResponse
+    );
+    assert.equal(selectedAreaResponse.statusCode, 201);
+    assert.equal(createdBooking.serviceAddress, fullServiceAddress);
+    assert.equal(createdBooking.serviceArea, undefined);
+    assert.equal(bookingCreateCount, 2);
+
+    const unsupportedAreaResponse = response();
+    await createBooking(
+      {
+        user: { _id: customerId, role: "customer" },
+        body: {
+          serviceId,
+          providerId: providerUserId,
+          serviceAddress: "House 10, Lahore",
+          serviceArea: "Karachi",
+          scheduledAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+          description: "Clean the tank",
+        },
+      },
+      unsupportedAreaResponse
+    );
+    assert.equal(unsupportedAreaResponse.statusCode, 400);
+    assert.equal(bookingCreateCount, 2);
+
+    const partialAreaResponse = response();
+    await createBooking(
+      {
+        user: { _id: customerId, role: "customer" },
+        body: {
+          serviceId,
+          providerId: providerUserId,
+          serviceAddress: "House 10, Lahore",
+          serviceArea: "Lah",
+          scheduledAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+          description: "Clean the tank",
+        },
+      },
+      partialAreaResponse
+    );
+    assert.equal(partialAreaResponse.statusCode, 400);
+    assert.equal(bookingCreateCount, 2);
   } finally {
     Service.findOne = originals.serviceFindOne;
     ProviderProfile.findOne = originals.profileFindOne;

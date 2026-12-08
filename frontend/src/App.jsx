@@ -14,6 +14,7 @@ import AdminPage, { AdminLoginPage } from "./pages/AdminPage";
 import NotificationsPage from "./pages/NotificationsPage";
 import ProviderProfilePage from "./pages/ProviderProfilePage";
 import FeedbackPage from "./pages/FeedbackPage";
+import DemoAccessPage from "./pages/DemoAccessPage";
 import NotFoundPage from "./pages/NotFoundPage";
 
 export default function App() {
@@ -24,6 +25,7 @@ export default function App() {
           <Routes>
             <Route element={<Layout />}>
               <Route index element={<HomePage />} />
+              <Route path="/demo-access" element={<DemoAccessPage />} />
               <Route path="/services" element={<ServicesPage />} />
               <Route path="/services/:id" element={<ServiceDetailPage />} />
               <Route path="/providers/:providerId" element={<ProviderProfilePage />} />

@@ -110,6 +110,7 @@ export default function Layout() {
         </Link>
         <nav className={menu ? "nav-links open" : "nav-links"}>
           <NavLink to="/services" onClick={() => setMenu(false)}>Services</NavLink>
+          <NavLink to="/demo-access" onClick={() => setMenu(false)}>Demo Access</NavLink>
           {user?.role === "customer" && <NavLink to="/account/bookings" onClick={() => setMenu(false)}>My bookings</NavLink>}
           {user && <NavLink to={dashboard} onClick={() => setMenu(false)}>Dashboard</NavLink>}
           {!user && <NavLink to="/login" onClick={() => setMenu(false)}>Sign in</NavLink>}

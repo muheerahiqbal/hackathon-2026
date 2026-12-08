@@ -235,6 +235,7 @@ test("provider application submission and review notify the correct roles", asyn
     user: providerId,
     verificationStatus: "pending",
     rejectionReason: "",
+    reviewHistory: [],
     save: async function () {},
   };
 
@@ -261,15 +262,26 @@ test("provider application submission and review notify the correct roles", asyn
   };
   ProviderProfile.findById = function () {
     reviewFindCount += 1;
-    if (reviewFindCount === 1) {
+    if (reviewFindCount % 2 === 1) {
       return Promise.resolve(profile);
     }
 
-    return {
-      populate: async function () {
-        return { ...profile, user: { _id: providerId, name: "Test Provider" } };
+    const query = {
+      populate: function () {
+        return query;
+      },
+      then: function (resolve, reject) {
+        return Promise.resolve({
+          ...profile,
+          user: { _id: providerId, name: "Test Provider" },
+          reviewHistory: profile.reviewHistory.map((entry) => ({
+            ...entry,
+            reviewedBy: { _id: adminId, name: "Test Admin" },
+          })),
+        }).then(resolve, reject);
       },
     };
+    return query;
   };
   User.find = function () {
     return {
@@ -303,18 +315,52 @@ test("provider application submission and review notify the correct roles", asyn
     assert.equal(notifications[0].recipient, adminId);
     assert.equal(notifications[0].title, "New provider application");
 
-    const reviewResponse = response();
+    const rejectionResponse = response();
     await reviewProviderApplication(
       {
+        user: { _id: adminId },
+        params: { id: profileId },
+        body: {
+          decision: "rejected",
+          rejectionReason: "  Add a clearer identity document  ",
+        },
+      },
+      rejectionResponse
+    );
+
+    assert.equal(rejectionResponse.statusCode, 200);
+    assert.equal(notifications[1].recipient, providerId);
+    assert.match(notifications[1].message, /Add a clearer identity document/);
+    assert.equal(profile.reviewHistory[0].decision, "rejected");
+    assert.equal(
+      profile.reviewHistory[0].rejectionReason,
+      "Add a clearer identity document"
+    );
+
+    const approvalResponse = response();
+    await reviewProviderApplication(
+      {
+        user: { _id: adminId },
         params: { id: profileId },
         body: { decision: "approved" },
       },
-      reviewResponse
+      approvalResponse
     );
 
-    assert.equal(reviewResponse.statusCode, 200);
-    assert.equal(notifications[1].recipient, providerId);
-    assert.equal(notifications[1].title, "Provider application approved");
+    assert.equal(approvalResponse.statusCode, 200);
+    assert.equal(
+      notifications[2].recipient?._id || notifications[2].recipient,
+      providerId
+    );
+    assert.equal(notifications[2].title, "Provider application approved");
+    assert.equal(profile.rejectionReason, "");
+    assert.equal(profile.reviewHistory.length, 2);
+    assert.equal(
+      profile.reviewHistory[0].rejectionReason,
+      "Add a clearer identity document"
+    );
+    assert.equal(profile.reviewHistory[1].decision, "approved");
+    assert.equal(notifications.length, 3);
   } finally {
     cloudinary.config(originalCloudinaryConfig);
     cloudinary.uploader.upload_stream = originalUploadStream;
@@ -342,6 +388,8 @@ test("successful booking payment notifies customer, provider, and admins after c
   const adminId = new mongoose.Types.ObjectId().toString();
   const notifications = [];
   let transactionQuery;
+  let walletQuery;
+  let walletUpdate;
   const session = {
     withTransaction: async function (callback) {
       await callback();
@@ -378,7 +426,9 @@ test("successful booking payment notifies customer, provider, and admins after c
       },
     };
   };
-  Wallet.findOneAndUpdate = async function () {
+  Wallet.findOneAndUpdate = async function (query, update) {
+    walletQuery = query;
+    walletUpdate = update;
     return { balance: 7500 };
   };
   Transaction.create = async function ([transaction]) {
@@ -410,6 +460,11 @@ test("successful booking payment notifies customer, provider, and admins after c
     assert.equal(transactionQuery.user, customerId);
     assert.equal(res.statusCode, 200);
     assert.equal(booking.paymentStatus, "Paid");
+    assert.deepEqual(walletQuery, {
+      user: customerId,
+      balance: { $gte: booking.amount },
+    });
+    assert.deepEqual(walletUpdate, { $inc: { balance: -booking.amount } });
     assert.deepEqual(
       notifications.map((notification) => notification.recipient),
       [customerId, providerId, adminId]
