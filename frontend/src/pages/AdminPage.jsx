@@ -181,6 +181,11 @@ export default function AdminPage() {
         <div className="admin-table">
           {filteredApplications.map((profile) => {
             const history = profile.reviewHistory || [];
+            const categories = Array.isArray(profile.categories)
+              ? profile.categories
+                  .filter((category) => typeof category === "string" && category.trim())
+                  .map((category) => category.trim())
+              : [];
             const serviceAreas = Array.isArray(profile.serviceAreas)
               ? profile.serviceAreas
                   .filter((area) => typeof area === "string" && area.trim())
@@ -192,7 +197,22 @@ export default function AdminPage() {
                   <b>{profile.user?.name}</b>
                   <small>{profile.user?.email}</small>
                   <small>
+                    Provider account: {profile.user?.isActive === true
+                      ? "Active"
+                      : profile.user?.isActive === false
+                        ? "Inactive"
+                        : "Status unavailable"}
+                  </small>
+                  <small>Service categories: {categories.length ? categories.join(", ") : "Not provided"}</small>
+                  <small>
                     Operating areas: {serviceAreas.length ? serviceAreas.join(", ") : "Not provided"}
+                  </small>
+                  <small>
+                    Booking availability: {profile.isAvailable === true
+                      ? "Available"
+                      : profile.isAvailable === false
+                        ? "Unavailable"
+                        : "Status unavailable"}
                   </small>
                 </div>
                 <span className={`status status-${profile.verificationStatus}`}>

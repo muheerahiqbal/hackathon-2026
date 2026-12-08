@@ -366,7 +366,7 @@ export default function ServiceDetailPage() {
                     ? "Loading supported areas..."
                     : serviceAreas.length
                       ? "Choose a supported area"
-                      : "No approved providers have saved areas"}
+                      : "No approved, available providers match this service with saved operating areas"}
                 </option>
                 {serviceAreas.map((area) => (
                   <option value={area} key={area}>

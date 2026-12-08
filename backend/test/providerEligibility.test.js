@@ -8,7 +8,10 @@ import ProviderProfile from "../models/ProviderProfile.js";
 import Service from "../models/Service.js";
 import User from "../models/User.js";
 import { createBooking } from "../controllers/bookingController.js";
-import { getAvailableProvidersForService } from "../controllers/providerController.js";
+import {
+  getAvailableProvidersForService,
+  getProviderApplications,
+} from "../controllers/providerController.js";
 import {
   providerOffersService,
   providerSupportsArea,
@@ -282,6 +285,47 @@ test("available-provider API returns only approved, active category and area mat
     assert.deepEqual(partialAreaResponse.body.providers, []);
   } finally {
     Service.findOne = originalServiceFindOne;
+    ProviderProfile.find = originalProfileFind;
+  }
+});
+
+test("admin provider applications expose category, area, availability, and account status", async function () {
+  const originalProfileFind = ProviderProfile.find;
+  const populatedPaths = [];
+  const profile = {
+    categories: ["Plumbing"],
+    serviceAreas: ["Lahore"],
+    isAvailable: true,
+    user: { name: "Eligible Provider", email: "provider@local.test", isActive: true },
+  };
+  ProviderProfile.find = function () {
+    const query = {
+      populate: function (path, fields) {
+        populatedPaths.push({ path, fields });
+        return query;
+      },
+      sort: async function (sort) {
+        assert.deepEqual(sort, { createdAt: -1 });
+        return [profile];
+      },
+    };
+    return query;
+  };
+
+  try {
+    const res = response();
+    await getProviderApplications({}, res);
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.profiles[0].user.isActive, true);
+    assert.deepEqual(res.body.profiles[0].categories, ["Plumbing"]);
+    assert.deepEqual(res.body.profiles[0].serviceAreas, ["Lahore"]);
+    assert.equal(res.body.profiles[0].isAvailable, true);
+    assert.deepEqual(populatedPaths, [
+      { path: "user", fields: "name email isActive" },
+      { path: "reviewHistory.reviewedBy", fields: "name" },
+    ]);
+  } finally {
     ProviderProfile.find = originalProfileFind;
   }
 });

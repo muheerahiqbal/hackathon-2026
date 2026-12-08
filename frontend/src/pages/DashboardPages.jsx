@@ -3,6 +3,13 @@ import { Link } from "react-router-dom";
 import { Check, CircleDollarSign, Clock3, Star, X } from "lucide-react";
 import api from "../services/api";
 import Toast from "../components/Toast";
+import { useAuth } from "../context/useAuth";
+import {
+  addDemoWalletCredit,
+  DEMO_CREDIT_AMOUNTS,
+  DEMO_WALLET_BALANCE_LIMIT,
+  readDemoWallet,
+} from "../utils/demoWallet";
 
 export function CustomerDashboard() {
   const [bookings, setBookings] = useState([]);
@@ -274,6 +281,8 @@ function BookingList({
 }
 
 export function WalletPage() {
+  const { user } = useAuth();
+  const localDemoFunding = import.meta.env.DEV;
   const [wallet, setWallet] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [bookings, setBookings] = useState([]);
@@ -281,8 +290,19 @@ export function WalletPage() {
   const [demoAmount, setDemoAmount] = useState("");
   const [demoFunding, setDemoFunding] = useState(false);
   const [demoMessage, setDemoMessage] = useState("");
+  const [demoWalletState, setDemoWalletState] = useState(() => {
+    if (localDemoFunding || !user?._id) {
+      return { wallet: null, error: "" };
+    }
+    try {
+      return { wallet: readDemoWallet(localStorage, user._id), error: "" };
+    } catch (demoWalletError) {
+      return { wallet: null, error: demoWalletError.message };
+    }
+  });
   const demoRequestRef = useRef(null);
-  const demoFundingAvailable = import.meta.env.DEV;
+  const demoWallet = demoWalletState.wallet;
+  const demoError = demoWalletState.error;
   useEffect(() => {
     Promise.all([api.get("/wallet"), api.get("/wallet/transactions"), api.get("/bookings")])
       .then(([w, t, b]) => { setWallet(w.data.wallet); setTransactions(t.data.transactions || []); setBookings(b.data.bookings || []); })
@@ -298,6 +318,38 @@ export function WalletPage() {
     event.preventDefault();
     const amount = Number(demoAmount);
     if (!demoAmount) return;
+
+    if (!localDemoFunding) {
+      setDemoFunding(true);
+      setError("");
+      setDemoWalletState((current) => ({ ...current, error: "" }));
+      setDemoMessage("");
+      try {
+        const nextDemoWallet = addDemoWalletCredit(
+          localStorage,
+          user?._id,
+          demoWallet,
+          amount,
+          {
+            id: globalThis.crypto.randomUUID(),
+            createdAt: new Date().toISOString(),
+          }
+        );
+        setDemoWalletState({ wallet: nextDemoWallet, error: "" });
+        setDemoMessage(
+          `PKR ${amount.toLocaleString()} simulated credits added to this browser only`
+        );
+        setDemoAmount("");
+      } catch (demoWalletError) {
+        setDemoWalletState((current) => ({
+          ...current,
+          error: demoWalletError.message,
+        }));
+      } finally {
+        setDemoFunding(false);
+      }
+      return;
+    }
 
     if (!demoRequestRef.current || demoRequestRef.current.amount !== amount) {
       demoRequestRef.current = { amount, key: globalThis.crypto.randomUUID() };
@@ -332,26 +384,42 @@ export function WalletPage() {
       {error && <div className="alert error">{error}</div>}
       {demoMessage && <div className="alert success">{demoMessage}</div>}
       <div className="wallet-hero"><span>AVAILABLE BALANCE</span><strong>PKR {Number(wallet?.balance || 0).toLocaleString()}</strong><small>Funds are managed by the existing backend.</small></div>
+      {!localDemoFunding && (
+        <div className="wallet-hero demo-wallet-hero">
+          <span>SIMULATED BALANCE · NOT REAL MONEY</span>
+          <strong>PKR {Number(demoWallet?.balance || 0).toLocaleString()}</strong>
+          <small>
+            Browser-only demo credits. They are separate from your Sahulat wallet
+            and cannot pay bookings, be transferred, or be withdrawn.
+          </small>
+        </div>
+      )}
       <section>
         <SectionTitle title="Demo wallet credits" />
         <p>
-          {demoFundingAvailable
+          {localDemoFunding
             ? "Local demo credits only. These credits are not real money."
-            : "Demo credit options are shown for reference. Funding is available only in a local development build."}
+            : `Add simulated credits to this browser only. The demo balance is capped at PKR ${DEMO_WALLET_BALANCE_LIMIT.toLocaleString()}.`}
         </p>
+        {demoError && <div className="alert error" role="alert">{demoError}</div>}
         <form onSubmit={addDemoCredits}>
           <fieldset
             className="role-options"
             aria-label="Choose a demo credit amount"
-            disabled={!demoFundingAvailable}
           >
-            {[1000, 3000, 5000].map((amount) => (
+            {DEMO_CREDIT_AMOUNTS.map((amount) => (
               <label key={amount}>
                 <input
                   type="radio"
                   name="demoAmount"
                   value={amount}
                   checked={demoAmount === String(amount)}
+                  disabled={
+                    demoFunding ||
+                    (!localDemoFunding &&
+                      Number(demoWallet?.balance || 0) + amount >
+                        DEMO_WALLET_BALANCE_LIMIT)
+                  }
                   onChange={(event) => setDemoAmount(event.target.value)}
                 />
                 PKR {amount.toLocaleString()}
@@ -361,12 +429,35 @@ export function WalletPage() {
           <button
             className="button"
             type="submit"
-            disabled={!demoFundingAvailable || !demoAmount || demoFunding}
+            disabled={
+              !demoAmount ||
+              demoFunding ||
+              (!localDemoFunding && !demoWallet)
+            }
           >
-            {demoFunding ? "Adding demo credits..." : "Add demo credits"}
+            {demoFunding
+              ? "Adding demo credits..."
+              : localDemoFunding
+                ? "Add demo credits"
+                : "Add simulated credits"}
           </button>
         </form>
       </section>
+      {!localDemoFunding && demoWallet?.transactions.length > 0 && (
+        <>
+          <SectionTitle title="Browser-only demo credits" />
+          {demoWallet.transactions.map((transaction) => (
+            <div className="transaction-row" key={transaction.id}>
+              <div>
+                <b>SIMULATED CREDIT · NOT REAL MONEY</b>
+                <small>{new Date(transaction.createdAt).toLocaleString()}</small>
+              </div>
+              <strong>PKR {transaction.amount.toLocaleString()}</strong>
+              <span className="status">Demo only</span>
+            </div>
+          ))}
+        </>
+      )}
       <SectionTitle title="Pay a booking" />
       {payable.length ? payable.map((b) => <div className="transaction-row" key={b._id}><div><b>{b.trackingNumber}</b><small>{b.service?.name}</small></div><strong>PKR {Number(b.amount).toLocaleString()}</strong><button className="button button-small" onClick={() => pay(b._id)}>Pay</button></div>) : <div className="empty-card">No eligible unpaid bookings.</div>}
       <SectionTitle title="Transaction history" />

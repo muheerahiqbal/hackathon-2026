@@ -258,7 +258,7 @@ export const getMyProviderProfile = async function (req, res) {
 export const getProviderApplications = async function (req, res) {
     try {
         const profiles = await ProviderProfile.find()
-            .populate("user", "name email")
+            .populate("user", "name email isActive")
             .populate("reviewHistory.reviewedBy", "name")
             .sort({ createdAt: -1 });
 
