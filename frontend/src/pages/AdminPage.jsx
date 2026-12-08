@@ -41,20 +41,37 @@ export default function AdminPage() {
   const [applicationFilter, setApplicationFilter] = useState("all");
   const [reviewingId, setReviewingId] = useState("");
   useEffect(() => {
-    Promise.all([
+    let active = true;
+    Promise.allSettled([
       api.get("/admin/stats"),
       api.get("/admin/users"),
       api.get("/admin/bookings"),
       api.get("/providers/applications"),
       api.get("/feedback/admin"),
     ]).then(([s, u, b, p, f]) => {
-      setStats(s.data.stats);
-      setUsers(u.data.users || []);
-      setBookings(b.data.bookings || []);
-      setApplications(p.data.profiles || []);
-      setFeedback(f.data.feedback || []);
-    }).catch((err) => setToast({ type: "error", message: err.response?.data?.message || "Could not load admin data" }))
-      .finally(() => setFeedbackLoading(false));
+      const results = [s, u, b, p, f];
+      if (!active) return;
+      if (s.status === "fulfilled") setStats(s.value.data.stats);
+      if (u.status === "fulfilled") setUsers(u.value.data.users || []);
+      if (b.status === "fulfilled") setBookings(b.value.data.bookings || []);
+      if (p.status === "fulfilled") setApplications(p.value.data.profiles || []);
+      if (f.status === "fulfilled") setFeedback(f.value.data.feedback || []);
+      const failedRequest = results.find((result) => result.status === "rejected");
+      if (failedRequest) {
+        setToast({
+          type: "error",
+          message:
+            failedRequest.reason?.response?.data?.message ||
+            "Some admin data could not be loaded",
+        });
+      }
+    }).finally(() => {
+      if (active) setFeedbackLoading(false);
+    });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {

@@ -112,6 +112,7 @@ export default function Layout() {
           <NavLink to="/services" onClick={() => setMenu(false)}>Services</NavLink>
           <NavLink to="/demo-access" onClick={() => setMenu(false)}>Demo Access</NavLink>
           {user?.role === "customer" && <NavLink to="/account/bookings" onClick={() => setMenu(false)}>My bookings</NavLink>}
+          {user?.role === "customer" && <NavLink to="/account/wallet" onClick={() => setMenu(false)}>Wallet</NavLink>}
           {user && <NavLink to={dashboard} onClick={() => setMenu(false)}>Dashboard</NavLink>}
           {!user && <NavLink to="/login" onClick={() => setMenu(false)}>Sign in</NavLink>}
         </nav>
@@ -152,6 +153,11 @@ export default function Layout() {
                   <Link role="menuitem" to={dashboard} onClick={() => setProfileOpen(false)}>
                     Dashboard
                   </Link>
+                  {user.role === "customer" && (
+                    <Link role="menuitem" to="/account/wallet" onClick={() => setProfileOpen(false)}>
+                      Wallet
+                    </Link>
+                  )}
                   <Link role="menuitem" to="/notifications" onClick={() => setProfileOpen(false)}>
                     Notifications{unreadCount > 0 ? ` (${unreadLabel})` : ""}
                   </Link>

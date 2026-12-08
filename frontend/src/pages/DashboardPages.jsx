@@ -282,6 +282,7 @@ export function WalletPage() {
   const [demoFunding, setDemoFunding] = useState(false);
   const [demoMessage, setDemoMessage] = useState("");
   const demoRequestRef = useRef(null);
+  const demoFundingAvailable = import.meta.env.DEV;
   useEffect(() => {
     Promise.all([api.get("/wallet"), api.get("/wallet/transactions"), api.get("/bookings")])
       .then(([w, t, b]) => { setWallet(w.data.wallet); setTransactions(t.data.transactions || []); setBookings(b.data.bookings || []); })
@@ -331,11 +332,19 @@ export function WalletPage() {
       {error && <div className="alert error">{error}</div>}
       {demoMessage && <div className="alert success">{demoMessage}</div>}
       <div className="wallet-hero"><span>AVAILABLE BALANCE</span><strong>PKR {Number(wallet?.balance || 0).toLocaleString()}</strong><small>Funds are managed by the existing backend.</small></div>
-      {import.meta.env.DEV && <section>
+      <section>
         <SectionTitle title="Demo wallet credits" />
-        <p>Local demo credits only. These credits are not real money.</p>
+        <p>
+          {demoFundingAvailable
+            ? "Local demo credits only. These credits are not real money."
+            : "Demo credit options are shown for reference. Funding is available only in a local development build."}
+        </p>
         <form onSubmit={addDemoCredits}>
-          <fieldset className="role-options" aria-label="Choose a demo credit amount">
+          <fieldset
+            className="role-options"
+            aria-label="Choose a demo credit amount"
+            disabled={!demoFundingAvailable}
+          >
             {[1000, 3000, 5000].map((amount) => (
               <label key={amount}>
                 <input
@@ -349,11 +358,15 @@ export function WalletPage() {
               </label>
             ))}
           </fieldset>
-          <button className="button" type="submit" disabled={!demoAmount || demoFunding}>
+          <button
+            className="button"
+            type="submit"
+            disabled={!demoFundingAvailable || !demoAmount || demoFunding}
+          >
             {demoFunding ? "Adding demo credits..." : "Add demo credits"}
           </button>
         </form>
-      </section>}
+      </section>
       <SectionTitle title="Pay a booking" />
       {payable.length ? payable.map((b) => <div className="transaction-row" key={b._id}><div><b>{b.trackingNumber}</b><small>{b.service?.name}</small></div><strong>PKR {Number(b.amount).toLocaleString()}</strong><button className="button button-small" onClick={() => pay(b._id)}>Pay</button></div>) : <div className="empty-card">No eligible unpaid bookings.</div>}
       <SectionTitle title="Transaction history" />
